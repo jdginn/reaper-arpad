@@ -398,36 +398,52 @@ impl ControlSurface for ArpadSurface {
         });
         0 // TODO: is this correct?
     }
-    // fn ext_set_fx_change(&self, args: reaper_medium::ExtSetFxChangeArgs) -> i32 {
-    //     TrackFXInfoRoute::build_packets(
-    //         TrackFXInfoArgs {
-    //             track_guid: get_track_guid(&self.reaper, args.track),
-    //             fx_idx: args.fx_location,
-    //             enabled: args.enabled,
-    //         },
-    //         &self.reaper,
-    //     )
-    //     .into_iter()
-    //     .for_each(|packet| {
-    //         self.osc_sender.send(packet).unwrap();
-    //     });
-    //     0
-    // }
-    // TODO: implement
-    // fn ext_set_fx_enabled(&self, args: reaper_medium::ExtSetFxEnabledArgs) {
-    //     TrackFXEnabledRoute::build_packets(
-    //         TrackFXInfoArgs {
-    //             track_guid: get_track_guid(&self.reaper, args.track),
-    //             fx_idx: args.fx_location,
-    //             enabled: args.enabled,
-    //         },
-    //         &self.reaper,
-    //     )
-    //     .into_iter()
-    //     .for_each(|packet| {
-    //         self.osc_sender.send(packet).unwrap();
-    //     });
-    // }
+    fn ext_set_fx_change(&self, args: reaper_medium::ExtSetFxChangeArgs) -> i32 {
+        let fx_count = unsafe { self.reaper.track_fx_get_count(args.track) };
+        for fx_idx in 0..fx_count {
+            let data = TrackFXNameRoute::collect_data(
+                &TrackFXSelector {
+                    track_guid: get_track_guid(&self.reaper, args.track),
+                    fx_idx,
+                },
+                &self.reaper,
+            )
+            .unwrap();
+            TrackFXNameRoute::build_packets(data, &self.reaper)
+                .into_iter()
+                .for_each(|packet| {
+                    self.osc_sender.send(packet).unwrap();
+                });
+        }
+        0
+    }
+    fn ext_set_fx_enabled(&self, args: reaper_medium::ExtSetFxEnabledArgs) -> i32 {
+        let fx_idx = match args.fx_location {
+            reaper_medium::VersionDependentTrackFxLocation::Old(idx) => idx,
+            reaper_medium::VersionDependentTrackFxLocation::New(location) => match location {
+                reaper_medium::TrackFxLocation::NormalFxChain(idx) => idx,
+                _ => {
+                    eprintln!("Unsupported fx_location: {:?}", location);
+                    return 0;
+                }
+            },
+        };
+        TrackFXEnabledRoute::build_packets(
+            (
+                TrackFXSelector {
+                    track_guid: get_track_guid(&self.reaper, args.track),
+                    fx_idx,
+                },
+                args.is_enabled,
+            ),
+            &self.reaper,
+        )
+        .into_iter()
+        .for_each(|packet| {
+            self.osc_sender.send(packet).unwrap();
+        });
+        0
+    }
     fn run(&mut self) {
         self.poll_manager.poll_all(&self.osc_sender);
         let mut buf = [0u8; rosc::decoder::MTU];
