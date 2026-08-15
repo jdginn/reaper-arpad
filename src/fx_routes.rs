@@ -140,24 +140,24 @@ impl OscRoute for TrackFXNameRoute {
         }
     }
 
-    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(data: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
         vec![OscPacket::Message(OscMessage {
-            addr: format!("/track/{}/fx/{}/name", args.0.track_guid, args.0.fx_idx).to_string(),
-            args: vec![OscType::String(args.1)],
+            addr: format!("/track/{}/fx/{}/name", data.0.track_guid, data.0.fx_idx).to_string(),
+            args: vec![OscType::String(data.1)],
         })]
     }
 
-    fn collect_data(params: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
-        let track = get_track_by_guid(reaper, &params.track_guid)?;
+    fn collect_data(selector: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        let track = get_track_by_guid(reaper, &selector.track_guid)?;
         unsafe {
             let fx_name = reaper
                 .track_fx_get_fx_name(
                     track,
-                    reaper_medium::TrackFxLocation::NormalFxChain(params.fx_idx),
+                    reaper_medium::TrackFxLocation::NormalFxChain(selector.fx_idx),
                     24, // Name length in bytes TODO: what size makes sense here?
                 )
                 .unwrap();
-            Ok((params.clone(), fx_name.to_string()))
+            Ok((selector.clone(), fx_name.to_string()))
         }
     }
 }
@@ -174,58 +174,52 @@ impl OscRoute for TrackFXNameRoute {
 ///   - enabled (bool): true if the FX is enabled
 pub struct TrackFXEnabledRoute;
 impl OscRoute for TrackFXEnabledRoute {
-    type Data = TrackFXInfoData;
-    type Selector = (String, u32); // (track_guid, fx_idx)
+    type Data = (TrackFXSelector, bool);
+    type Selector = TrackFXSelector;
 
     fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
         match segments {
-            ["track", track_guid, "fx", fx_idx, "enabled"] => {
-                Some((track_guid.to_string(), fx_idx.parse().ok()?))
-            }
+            ["track", track_guid, "fx", fx_idx, "enabled"] => Some(TrackFXSelector {
+                track_guid: track_guid.to_string(),
+                fx_idx: fx_idx.parse().ok()?,
+            }),
             _ => None,
         }
     }
 
     fn receive(
-        params: Self::Selector,
+        selector: Self::Selector,
         msg: &OscMessage,
         reaper: &Reaper,
     ) -> Result<(), ReceiverError> {
-        let track = get_track_by_guid(reaper, &params.0)?;
+        let track = get_track_by_guid(reaper, &selector.track_guid)?;
         let enabled = msg.args[0].clone().bool().unwrap();
         unsafe {
             Ok(reaper.track_fx_set_enabled(
                 track,
-                reaper_medium::TrackFxLocation::NormalFxChain(params.1),
+                reaper_medium::TrackFxLocation::NormalFxChain(selector.fx_idx),
                 enabled,
             ))
         }
     }
 
-    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(data: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
         vec![OscPacket::Message(OscMessage {
-            addr: format!("/track/{}/fx/{}/enabled", args.track_guid, args.fx_idx).to_string(),
-            args: vec![OscType::Bool(args.fx_info.enabled)],
+            addr: format!("/track/{}/fx/{}/enabled", data.0.track_guid, data.1).to_string(),
+            args: vec![OscType::Bool(data.1)],
         })]
     }
 
-    fn collect_data(params: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
-        let track = get_track_by_guid(reaper, &params.0)?;
+    fn collect_data(selector: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        let track = get_track_by_guid(reaper, &selector.track_guid)?;
         unsafe {
-            Ok(TrackFXInfoData {
-                track_guid: params.0.clone(),
-                fx_idx: params.1,
-                fx_info: FxInfo {
-                    name: "".to_string(),
-                    guid: reaper_low::raw::GUID::default(),
-                    enabled: reaper.track_fx_get_enabled(
-                        track,
-                        reaper_medium::TrackFxLocation::NormalFxChain(params.1),
-                    ),
-                    num_params: 0,
-                    params: vec![],
-                },
-            })
+            Ok((
+                selector.clone(),
+                reaper.track_fx_get_enabled(
+                    track,
+                    reaper_medium::TrackFxLocation::NormalFxChain(selector.fx_idx),
+                ),
+            ))
         }
     }
 }
@@ -425,6 +419,47 @@ impl OscRoute for TrackFxParamToggleRoute {
 ///   - small_step (float): small step size of the parameter
 ///   - large_step (float): large step size of the parameter
 pub struct TrackFXParamStepSizesRoute;
+impl OscRoute for TrackFXParamStepSizesRoute {
+    type Data = TrackFXParamData;
+    type Selector = TrackFXParamSelector;
+
+    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
+        match segments {
+            ["track", track_guid, "fx", fx_idx, "param", param_idx, "step_sizes"] => {
+                Some(TrackFXParamSelector {
+                    track_guid: track_guid.to_string(),
+                    fx_idx: fx_idx.parse().ok()?,
+                    param_idx: param_idx.parse().ok()?,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+        vec![OscPacket::Message(OscMessage {
+            addr: format!(
+                "/track/{}/fx/{}/param/{}/step_sizes",
+                args.track_guid, args.fx_idx, args.param_idx
+            ),
+            args: vec![
+                OscType::Float(args.param_info.normal_step.unwrap_or_default() as f32),
+                OscType::Float(args.param_info.small_step.unwrap_or_default() as f32),
+                OscType::Float(args.param_info.large_step.unwrap_or_default() as f32),
+            ],
+        })]
+    }
+
+    fn collect_data(params: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        collect_track_param_info(params, reaper).unwrap();
+        Ok(TrackFXParamData {
+            track_guid: params.track_guid.clone(),
+            fx_idx: params.fx_idx,
+            param_idx: params.param_idx,
+            param_info: collect_track_param_info(params, reaper)?,
+        })
+    }
+}
 
 /// @osc-doc
 /// @readable
@@ -434,6 +469,43 @@ pub struct TrackFXParamStepSizesRoute;
 /// - args:
 ///   - param_name (string): name of the parameter
 pub struct TrackFXParamName;
+impl OscRoute for TrackFXParamName {
+    type Data = TrackFXParamData;
+    type Selector = TrackFXParamSelector;
+
+    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
+        match segments {
+            ["track", track_guid, "fx", fx_idx, "param", param_idx, "name"] => {
+                Some(TrackFXParamSelector {
+                    track_guid: track_guid.to_string(),
+                    fx_idx: fx_idx.parse().ok()?,
+                    param_idx: param_idx.parse().ok()?,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+        vec![OscPacket::Message(OscMessage {
+            addr: format!(
+                "/track/{}/fx/{}/param/{}/name",
+                args.track_guid, args.fx_idx, args.param_idx
+            ),
+            args: vec![OscType::String(args.param_info.name.clone())],
+        })]
+    }
+
+    fn collect_data(params: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        collect_track_param_info(params, reaper).unwrap();
+        Ok(TrackFXParamData {
+            track_guid: params.track_guid.clone(),
+            fx_idx: params.fx_idx,
+            param_idx: params.param_idx,
+            param_info: collect_track_param_info(params, reaper)?,
+        })
+    }
+}
 
 /// @osc-doc
 /// @readable
