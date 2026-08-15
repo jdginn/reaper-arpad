@@ -304,14 +304,98 @@ impl ControlSurface for ArpadSurface {
         0
     }
     fn ext_set_fx_param(&self, args: reaper_medium::ExtSetFxParamArgs) -> i32 {
+        let fx_name = unsafe {
+            self.reaper
+                .track_fx_get_fx_name(
+                    args.track,
+                    reaper_medium::TrackFxLocation::NormalFxChain(args.fx_index),
+                    512,
+                )
+                .unwrap_or_default()
+        };
+        let param_name = unsafe {
+            self.reaper
+                .track_fx_get_param_name(
+                    args.track,
+                    reaper_medium::TrackFxLocation::NormalFxChain(args.fx_index),
+                    args.param_index,
+                    512,
+                )
+                .unwrap_or_default()
+        };
+        let value_normalized = unsafe {
+            self.reaper.track_fx_get_param_normalized(
+                args.track,
+                reaper_medium::TrackFxLocation::NormalFxChain(args.fx_index),
+                args.param_index,
+            )
+        };
+        let formatted_value = match unsafe {
+            self.reaper.track_fx_get_formatted_param_value(
+                args.track,
+                reaper_medium::TrackFxLocation::NormalFxChain(args.fx_index),
+                args.param_index,
+                512,
+            )
+        } {
+            Ok(value) => Some(value.to_string()),
+            Err(..) => None,
+        };
+        let step_size = unsafe {
+            self.reaper.track_fx_get_parameter_step_sizes(
+                args.track,
+                reaper_medium::TrackFxLocation::NormalFxChain(args.fx_index),
+                args.param_index,
+            )
+        };
+        let (is_toggle, normal_step, small_step, large_step) = match step_size {
+            Some(step_size) => match step_size {
+                reaper_medium::GetParameterStepSizesResult::Normal {
+                    normal_step,
+                    small_step,
+                    large_step,
+                } => (false, Some(normal_step), small_step, large_step),
+                reaper_medium::GetParameterStepSizesResult::Toggle => (true, None, None, None),
+            },
+            None => (false, None, None, None),
+        };
+        let ex_result = unsafe {
+            self.reaper.track_fx_get_param_ex(
+                args.track,
+                reaper_medium::TrackFxLocation::NormalFxChain(args.fx_index),
+                args.param_index,
+            )
+        };
+        let named_config_value = match unsafe {
+            self.reaper.track_fx_get_named_config_parm_as_string(
+                args.track,
+                reaper_medium::TrackFxLocation::NormalFxChain(args.fx_index),
+                param_name.clone(),
+                512,
+            )
+        } {
+            Ok(value) => Some(value.to_string()),
+            Err(..) => None,
+        };
         TrackFXParamValueRoute::build_packets(
             TrackFXParamArgs {
                 track_guid: get_track_guid(&self.reaper, args.track),
                 fx_idx: args.fx_index,
                 param_idx: args.param_index,
                 param_info: ParamInfo {
-                    param_value: args.param_value.get(),
-                    ..Default::default()
+                    fx_name: fx_name.into_string(),
+                    name: param_name.into_string(),
+                    value: args.param_value.get(),
+                    value_normalized: value_normalized.get(),
+                    formatted_value,
+                    named_config_value,
+                    toggle: is_toggle,
+                    normal_step,
+                    large_step,
+                    small_step,
+                    min: ex_result.min_value,
+                    max: ex_result.max_value,
+                    mid: ex_result.mid_value,
                 },
             },
             &self.reaper,
@@ -322,6 +406,21 @@ impl ControlSurface for ArpadSurface {
         });
         0 // TODO: is this correct?
     }
+    // fn ext_set_fx_change(&self, args: reaper_medium::ExtSetFxChangeArgs) -> i32 {
+    //     TrackFXInfoRoute::build_packets(
+    //         TrackFXInfoArgs {
+    //             track_guid: get_track_guid(&self.reaper, args.track),
+    //             fx_idx: args.fx_location,
+    //             enabled: args.enabled,
+    //         },
+    //         &self.reaper,
+    //     )
+    //     .into_iter()
+    //     .for_each(|packet| {
+    //         self.osc_sender.send(packet).unwrap();
+    //     });
+    //     0
+    // }
     // TODO: implement
     // fn ext_set_fx_enabled(&self, args: reaper_medium::ExtSetFxEnabledArgs) {
     //     TrackFXEnabledRoute::build_packets(
