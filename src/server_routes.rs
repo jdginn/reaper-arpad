@@ -37,17 +37,17 @@ impl GoodbyeRoute {
 /// OSC Address: /server/reset
 pub struct ResetRoute;
 impl OscRoute for ResetRoute {
-    type Selector = ();
     type Data = ();
+    type Selector = ();
 
-    fn build_packets(_: Self::Selector, _: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(_: Self::Data, _: &Reaper) -> Vec<OscPacket> {
         vec![OscPacket::Message(OscMessage {
             addr: "/server/reset".to_string(),
             args: vec![OscType::Nil],
         })]
     }
 
-    fn collect_send_params(_: &Self::Data, _: &Reaper) -> Result<Self::Selector, RouteError> {
+    fn collect_data(_: &Self::Selector, _: &Reaper) -> Result<Self::Data, RouteError> {
         Ok(())
     }
 }

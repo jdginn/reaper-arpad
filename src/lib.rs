@@ -71,28 +71,25 @@ impl std::fmt::Display for RouteError {
 }
 
 pub(crate) trait OscRoute {
-    type Selector;
     type Data;
+    type Selector;
 
-    fn matcher(_segments: &[&str]) -> Option<Self::Data> {
+    fn extract_selector(_segments: &[&str]) -> Option<Self::Selector> {
         // Default case is to do nothing if not @writeable or @queryable
         None
     }
     fn receive(
-        _data: Self::Data,
+        _selector: Self::Selector,
         _msg: &OscMessage,
         _reaper: &Reaper,
     ) -> Result<(), ReceiverError> {
         // Default case is do nothing if not @writeable
         Ok(())
     }
-    fn build_packets(selector: Self::Selector, reaper: &Reaper) -> Vec<OscPacket>;
+    fn build_packets(data: Self::Data, reaper: &Reaper) -> Vec<OscPacket>;
 
     /// Given receive params and reaper, build the corresponding SendParams for query
-    fn collect_send_params(
-        data: &Self::Data,
-        reaper: &Reaper,
-    ) -> Result<Self::Selector, RouteError>;
+    fn collect_data(selector: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError>;
 }
 
 fn dispatch_route<T: OscRoute>(
@@ -108,9 +105,9 @@ fn dispatch_route<T: OscRoute>(
         segments
     };
 
-    if let Some(params) = T::matcher(match_segments) {
+    if let Some(selector_params) = T::extract_selector(match_segments) {
         if is_query {
-            match T::collect_send_params(&params, reaper) {
+            match T::collect_data(&selector_params, reaper) {
                 Ok(send_params) => {
                     T::build_packets(send_params, reaper)
                         .into_iter()
@@ -123,7 +120,7 @@ fn dispatch_route<T: OscRoute>(
                 }
             }
         } else {
-            T::receive(params, msg, reaper).unwrap_or_else(|e| {
+            T::receive(selector_params, msg, reaper).unwrap_or_else(|e| {
                 eprintln!("Receive failed: {:?}", e);
             });
         }
@@ -158,7 +155,7 @@ impl ControlSurface for ArpadSurface {
             temp_guids.insert(guid.clone());
             let track_idx = get_track_idx(&self.reaper, track);
             TrackIndexRoute::build_packets(
-                TrackIndexArgs {
+                TrackIndexData {
                     track,
                     index: track_idx as i32,
                 },
@@ -198,16 +195,11 @@ impl ControlSurface for ArpadSurface {
         }
         let mut known_guids = self.known_guids.borrow_mut();
         for guid in known_guids.difference(&temp_guids) {
-            TrackDeleteRoute::build_packets(
-                TrackDeleteArgs {
-                    track_guid: guid.clone(),
-                },
-                &self.reaper,
-            )
-            .into_iter()
-            .for_each(|packet| {
-                self.osc_sender.send(packet).unwrap();
-            });
+            TrackDeleteRoute::build_packets(guid.clone(), &self.reaper)
+                .into_iter()
+                .for_each(|packet| {
+                    self.osc_sender.send(packet).unwrap();
+                });
         }
         known_guids.clear();
         known_guids.extend(temp_guids.iter().cloned());
@@ -215,7 +207,7 @@ impl ControlSurface for ArpadSurface {
     // This is also called when track color changes!
     fn set_track_title(&self, args: reaper_medium::SetTrackTitleArgs) {
         TrackNameRoute::build_packets(
-            TrackNameArgs {
+            TrackNameData {
                 track: args.track,
                 name: args.name.to_string(),
             },
@@ -378,7 +370,7 @@ impl ControlSurface for ArpadSurface {
             Err(..) => None,
         };
         TrackFXParamValueRoute::build_packets(
-            TrackFXParamArgs {
+            TrackFXParamData {
                 track_guid: get_track_guid(&self.reaper, args.track),
                 fx_idx: args.fx_index,
                 param_idx: args.param_index,
