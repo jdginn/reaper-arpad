@@ -24,11 +24,19 @@ fn fx_guid_to_string(guid: reaper_low::raw::GUID) -> String {
 
 #[derive(Clone, Default)]
 pub struct ParamInfo {
-    pub param_name: String,
-    pub param_value: f64,
-    pub param_min: f64,
-    pub param_max: f64,
-    pub param_step_size: Option<f64>,
+    pub fx_name: String,
+    pub name: String,
+    pub value: f64,
+    pub value_normalized: f64,
+    pub formatted_value: Option<String>,
+    pub min: f64,
+    pub max: f64,
+    pub mid: f64,
+    pub toggle: bool,
+    pub normal_step: Option<f64>,
+    pub small_step: Option<f64>,
+    pub large_step: Option<f64>,
+    pub named_config_value: Option<String>,
 }
 #[derive(Clone)]
 pub struct FxInfo {
@@ -39,16 +47,31 @@ pub struct FxInfo {
     pub params: Vec<ParamInfo>,
 }
 
+#[derive(Clone)]
+pub struct TrackFXParams {
+    track_guid: String,
+    fx_idx: u32,
+}
+
+#[derive(Clone)]
 pub struct TrackFXParamParams {
     track_guid: String,
     fx_idx: u32,
     param_idx: u32,
 }
+#[derive(Clone)]
 pub struct TrackFXParamArgs {
     pub track_guid: String,
     pub fx_idx: u32,
     pub param_idx: u32,
     pub param_info: ParamInfo,
+}
+
+#[derive(Clone)]
+pub struct TrackFXGuidArgs {
+    track_guid: String,
+    fx_idx: u32,
+    fx_guid: String,
 }
 
 /// @osc-doc
@@ -65,22 +88,23 @@ pub struct TrackFXParamArgs {
 pub struct TrackFXGuidRoute;
 
 impl OscRoute for TrackFXGuidRoute {
-    type SendParams = String;
-    type ReceiveParams = (String, u32); // (track_guid, fx_idx)
+    type SendParams = (TrackFXParams, String);
+    type ReceiveParams = TrackFXParams;
 
     fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
         match segments {
-            ["track", track_guid, "fx", fx_idx, "guid"] => {
-                Some((track_guid.to_string(), fx_idx.parse().ok()?))
-            }
+            ["track", track_guid, "fx", fx_idx, "guid"] => Some(TrackFXParams {
+                track_guid: track_guid.to_string(),
+                fx_idx: fx_idx.parse().ok()?,
+            }),
             _ => None,
         }
     }
 
     fn build_packets(args: Self::SendParams, _reaper: &Reaper) -> Vec<OscPacket> {
         vec![OscPacket::Message(OscMessage {
-            addr: "/track/{track_guid}/fx/{fx_idx}/guid".to_string(),
-            args: vec![OscType::String(args)],
+            addr: format!("/track/{}/fx/{}/guid", args.0.track_guid, args.0.fx_idx).to_string(),
+            args: vec![OscType::String(args.1)],
         })]
     }
 
@@ -88,15 +112,15 @@ impl OscRoute for TrackFXGuidRoute {
         params: &Self::ReceiveParams,
         reaper: &Reaper,
     ) -> Result<Self::SendParams, RouteError> {
-        let track = get_track_by_guid(reaper, &params.0)?;
+        let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let fx_guid = reaper
                 .track_fx_get_fx_guid(
                     track,
-                    reaper_medium::TrackFxLocation::NormalFxChain(params.1),
+                    reaper_medium::TrackFxLocation::NormalFxChain(params.fx_idx),
                 )
                 .unwrap();
-            Ok(fx_guid_to_string(fx_guid))
+            Ok((params.clone(), fx_guid_to_string(fx_guid)))
         }
     }
 }
@@ -113,22 +137,23 @@ impl OscRoute for TrackFXGuidRoute {
 pub struct TrackFXNameRoute;
 
 impl OscRoute for TrackFXNameRoute {
-    type SendParams = String;
-    type ReceiveParams = (String, u32); // (track_guid, fx_idx)
+    type SendParams = (TrackFXParams, String);
+    type ReceiveParams = TrackFXParams;
 
     fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
         match segments {
-            ["track", track_guid, "fx", fx_idx, "name"] => {
-                Some((track_guid.to_string(), fx_idx.parse().ok()?))
-            }
+            ["track", track_guid, "fx", fx_idx, "name"] => Some(TrackFXParams {
+                track_guid: track_guid.to_string(),
+                fx_idx: fx_idx.parse().ok()?,
+            }),
             _ => None,
         }
     }
 
     fn build_packets(args: Self::SendParams, _reaper: &Reaper) -> Vec<OscPacket> {
         vec![OscPacket::Message(OscMessage {
-            addr: "/track/{track_guid}/fx/{fx_idx}/name".to_string(),
-            args: vec![OscType::String(args)],
+            addr: format!("/track/{}/fx/{}/name", args.0.track_guid, args.0.fx_idx).to_string(),
+            args: vec![OscType::String(args.1)],
         })]
     }
 
@@ -136,16 +161,16 @@ impl OscRoute for TrackFXNameRoute {
         params: &Self::ReceiveParams,
         reaper: &Reaper,
     ) -> Result<Self::SendParams, RouteError> {
-        let track = get_track_by_guid(reaper, &params.0)?;
+        let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let fx_name = reaper
                 .track_fx_get_fx_name(
                     track,
-                    reaper_medium::TrackFxLocation::NormalFxChain(params.1),
+                    reaper_medium::TrackFxLocation::NormalFxChain(params.fx_idx),
                     24, // Name length in bytes TODO: what size makes sense here?
                 )
                 .unwrap();
-            Ok(fx_name.to_string())
+            Ok((params.clone(), fx_name.to_string()))
         }
     }
 }
@@ -302,7 +327,7 @@ impl OscRoute for TrackFXParamNameRoute {
                 "/track/{}/fx/{}/param/{}/name",
                 args.track_guid, args.fx_idx, args.param_idx
             ),
-            args: vec![OscType::String(args.param_info.param_name.clone())],
+            args: vec![OscType::String(args.param_info.name.clone())],
         })]
     }
 
@@ -319,6 +344,44 @@ impl OscRoute for TrackFXParamNameRoute {
         })
     }
 }
+
+/// @osc-doc
+/// @readable
+/// @queryable
+/// OSC Address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/value_normalized
+/// - params:
+/// - args:
+///   - value_normalized (float): normalized value of the parameter
+pub struct TrackFXParamValueNormalizedRoute;
+
+/// @osc-doc
+/// @readable
+/// @queryable
+/// OSC Address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/toggle
+/// - params:
+/// - args:
+///  - toggle (bool): true if the parameter is a toggle
+pub struct TrackFxParamToggleRoute;
+
+/// @osc-doc
+/// @readable
+/// @queryable
+/// OSC Address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/step_sizes
+/// - params:
+/// - args:
+///   - normal_step (float): normal step size of the parameter
+///   - small_step (float): small step size of the parameter
+///   - large_step (float): large step size of the parameter
+pub struct TrackFXParamStepSizesRoute;
+
+/// @osc-doc
+/// @readable
+/// @queryable
+/// OSC Address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/name
+/// - params:
+/// - args:
+///   - param_name (string): name of the parameter
+pub struct TrackFXParamName;
 
 /// @osc-doc
 /// @readable
@@ -372,13 +435,84 @@ impl OscRoute for TrackFXParamValueRoute {
     fn build_packets(args: Self::SendParams, _reaper: &Reaper) -> Vec<OscPacket> {
         vec![OscPacket::Bundle(OscBundle {
             timetag: OscTime::try_from(SystemTime::now()).unwrap(),
-            content: vec![OscPacket::Message(OscMessage {
-                addr: format!(
-                    "/track/{}/fx/{}/param/{}/value",
-                    args.track_guid, args.fx_idx, args.param_idx
-                ),
-                args: vec![OscType::Float(args.param_info.param_value as f32)],
-            })],
+            content: vec![
+                OscPacket::Message(OscMessage {
+                    addr: format!(
+                        "/track/{}/fx/{}/param/{}/value",
+                        args.track_guid, args.fx_idx, args.param_idx
+                    ),
+                    args: vec![OscType::Float(args.param_info.value_normalized as f32)],
+                }),
+                // OscPacket::Message(OscMessage {
+                //     addr: format!(
+                //         "/track/{}/fx/{}/param/{}/value_nomalized",
+                //         args.track_guid, args.fx_idx, args.param_idx
+                //     ),
+                //     args: vec![OscType::Float(args.param_info.value_normalized as f32)],
+                // }),
+                //
+                // TODO: probably use the existing build_packets for TrackFXParamFormattedValueRoute here instead of duplicating the code.
+                OscPacket::Message(OscMessage {
+                    addr: format!(
+                        "/track/{}/fx/{}/param/{}/formatted_value",
+                        args.track_guid, args.fx_idx, args.param_idx
+                    ),
+                    args: vec![OscType::String(
+                        args.param_info.formatted_value.clone().unwrap_or_default(),
+                    )],
+                }),
+            ],
+        })]
+    }
+
+    fn collect_send_params(
+        params: &Self::ReceiveParams,
+        reaper: &Reaper,
+    ) -> Result<Self::SendParams, RouteError> {
+        collect_track_param_info(params, reaper).unwrap();
+        Ok(TrackFXParamArgs {
+            track_guid: params.track_guid.clone(),
+            fx_idx: params.fx_idx,
+            param_idx: params.param_idx,
+            param_info: collect_track_param_info(params, reaper)?,
+        })
+    }
+}
+
+/// @osc-doc
+/// @readable
+/// @queryable
+/// OSC Address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/formatted_value
+/// - params:
+/// - args:
+///   - formatted_value (string): formatted value of the parameter
+pub struct TrackFXParamFormattedValueRoute;
+impl OscRoute for TrackFXParamFormattedValueRoute {
+    type SendParams = TrackFXParamArgs;
+    type ReceiveParams = TrackFXParamParams;
+
+    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+        match segments {
+            ["track", track_guid, "fx", fx_idx, "param", param_idx, "formatted_value"] => {
+                Some(TrackFXParamParams {
+                    track_guid: track_guid.to_string(),
+                    fx_idx: fx_idx.parse().ok()?,
+                    param_idx: param_idx.parse().ok()?,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn build_packets(args: Self::SendParams, _reaper: &Reaper) -> Vec<OscPacket> {
+        vec![OscPacket::Message(OscMessage {
+            addr: format!(
+                "/track/{}/fx/{}/param/{}/formatted_value",
+                args.track_guid, args.fx_idx, args.param_idx
+            ),
+            args: vec![OscType::String(
+                args.param_info.formatted_value.clone().unwrap_or_default(),
+            )],
         })]
     }
 
@@ -432,7 +566,7 @@ impl OscRoute for TrackFXParamMinRoute {
                     "/track/{}/fx/{}/param/{}/min",
                     args.track_guid, args.fx_idx, args.param_idx
                 ),
-                args: vec![OscType::Float(args.param_info.param_min as f32)],
+                args: vec![OscType::Float(args.param_info.min as f32)],
             })],
         })]
     }
@@ -488,7 +622,7 @@ impl OscRoute for TrackFXParamMaxRoute {
                         "/track/{}/fx/{}/param/{}/max",
                         args.track_guid, args.fx_idx, args.param_idx
                     ),
-                    args: vec![OscType::Float(args.param_info.param_max as f32)],
+                    args: vec![OscType::Float(args.param_info.max as f32)],
                 }),
                 // TODO: step size?
             ],
@@ -527,8 +661,8 @@ impl OscRoute for TrackFXParamMaxRoute {
 ///   - fx_idx (int): index of the FX on the track
 pub struct TrackFXInfoRoute;
 pub struct TrackFXInfoParams {
-    track_guid: String,
-    fx_idx: u32,
+    pub track_guid: String,
+    pub fx_idx: u32,
 }
 pub struct TrackFXInfoArgs {
     pub track_guid: String,
@@ -553,11 +687,23 @@ impl OscRoute for TrackFXInfoRoute {
     fn build_packets(args: Self::SendParams, _reaper: &Reaper) -> Vec<OscPacket> {
         let mut packets = vec![];
         packets.extend(TrackFXGuidRoute::build_packets(
-            fx_guid_to_string(args.fx_info.guid),
+            (
+                TrackFXParams {
+                    track_guid: args.track_guid.clone(),
+                    fx_idx: args.fx_idx,
+                },
+                fx_guid_to_string(args.fx_info.guid),
+            ),
             _reaper,
         ));
         packets.extend(TrackFXNameRoute::build_packets(
-            args.fx_info.name.clone(),
+            (
+                TrackFXParams {
+                    track_guid: args.track_guid.clone(),
+                    fx_idx: args.fx_idx,
+                },
+                args.fx_info.name.clone(),
+            ),
             _reaper,
         ));
         packets.extend(TrackFXParamCountRoute::build_packets(
@@ -575,6 +721,15 @@ impl OscRoute for TrackFXInfoRoute {
                 _reaper,
             ));
             packets.extend(TrackFXParamValueRoute::build_packets(
+                TrackFXParamArgs {
+                    track_guid: args.track_guid.clone(),
+                    fx_idx: args.fx_idx,
+                    param_idx: param_idx as u32,
+                    param_info: fx_param.clone(),
+                },
+                _reaper,
+            ));
+            packets.extend(TrackFXParamFormattedValueRoute::build_packets(
                 TrackFXParamArgs {
                     track_guid: args.track_guid.clone(),
                     fx_idx: args.fx_idx,
@@ -691,11 +846,13 @@ fn collect_track_param_info(
         )
     };
     Ok(ParamInfo {
-        param_name: param_name.to_string(),
-        param_value: param_ex.current_value,
-        param_min: param_ex.min_value,
-        param_max: param_ex.max_value,
-        param_step_size: None, // TODO
+        name: param_name.to_string(),
+        value: param_ex.current_value,
+        formatted_value: None,
+        min: param_ex.min_value,
+        max: param_ex.max_value,
+        mid: param_ex.mid_value,
+        ..Default::default()
     })
 }
 
@@ -937,19 +1094,15 @@ impl OscRoute for AllFxInfoRoute {
                 for (param_idx, param) in fx_info.params.clone().into_iter().enumerate() {
                     let mut msg_content = vec![];
                     msg_content.extend(FxInfoParamNameRoute::build_packets(
-                        (
-                            fx_info.name.clone(),
-                            param_idx as u32,
-                            param.param_name.clone(),
-                        ),
+                        (fx_info.name.clone(), param_idx as u32, param.name.clone()),
                         _reaper,
                     ));
                     msg_content.extend(FxInfoParamMinRoute::build_packets(
-                        (fx_info.name.clone(), param_idx as u32, param.param_min),
+                        (fx_info.name.clone(), param_idx as u32, param.min),
                         _reaper,
                     ));
                     msg_content.extend(FxInfoParamMaxRoute::build_packets(
-                        (fx_info.name.clone(), param_idx as u32, param.param_max),
+                        (fx_info.name.clone(), param_idx as u32, param.max),
                         _reaper,
                     ));
                     messages.push(OscPacket::Bundle(OscBundle {
@@ -1051,11 +1204,12 @@ impl OscRoute for AllFxInfoRoute {
                     //     param_idx,
                     // );
                     params.push(ParamInfo {
-                        param_name: param_name.into_inner().to_string_lossy().to_string(), //TODO: fixme
-                        param_value: param_ex.current_value,
-                        param_min: param_ex.min_value,
-                        param_max: param_ex.max_value,
-                        param_step_size: None, // TODO
+                        name: param_name.into_inner().to_string_lossy().to_string(), //TODO: fixme
+                        value: param_ex.current_value,
+                        formatted_value: None,
+                        min: param_ex.min_value,
+                        max: param_ex.max_value,
+                        ..Default::default()
                     });
                 }
                 // println!("FX {}: {} ({})", i, name, ident);
