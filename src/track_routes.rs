@@ -18,27 +18,24 @@ pub struct NumTracksArgs {
     pub num_tracks: i32,
 }
 impl OscRoute for NumTracksRoute {
-    type SendParams = NumTracksArgs;
-    type ReceiveParams = NumTracksParams;
+    type Selector = NumTracksArgs;
+    type Data = NumTracksParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["num_tracks"] => Some(NumTracksParams {}),
             _ => None,
         }
     }
 
-    fn build_packets(args: Self::SendParams, _: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, _: &Reaper) -> Vec<OscPacket> {
         vec![OscPacket::Message(OscMessage {
             addr: "/num_tracks".to_string(),
             args: vec![OscType::Int(args.num_tracks)],
         })]
     }
 
-    fn collect_send_params(
-        _: &Self::ReceiveParams,
-        reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    fn collect_send_params(_: &Self::Data, reaper: &Reaper) -> Result<Self::Selector, RouteError> {
         let num_tracks = reaper.count_tracks(reaper_medium::ProjectContext::CurrentProject) as i32;
         Ok(NumTracksArgs { num_tracks })
     }
@@ -56,17 +53,17 @@ pub struct TrackAllGuidsArgs {
     pub guids: Vec<String>,
 }
 impl OscRoute for TrackAllGuidsRoute {
-    type SendParams = TrackAllGuidsArgs;
-    type ReceiveParams = TrackAllGuidsParams;
+    type Selector = TrackAllGuidsArgs;
+    type Data = TrackAllGuidsParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", "all_guids"] => Some(TrackAllGuidsParams {}),
             _ => None,
         }
     }
 
-    fn build_packets(args: Self::SendParams, _: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, _: &Reaper) -> Vec<OscPacket> {
         let osc_args = args
             .guids
             .into_iter()
@@ -78,10 +75,7 @@ impl OscRoute for TrackAllGuidsRoute {
         })]
     }
 
-    fn collect_send_params(
-        _: &Self::ReceiveParams,
-        reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    fn collect_send_params(_: &Self::Data, reaper: &Reaper) -> Result<Self::Selector, RouteError> {
         let mut guids = Vec::new();
         let num_tracks = reaper.count_tracks(reaper_medium::ProjectContext::CurrentProject);
         for i in 0..num_tracks {
@@ -112,10 +106,10 @@ pub struct TrackIndexArgs {
     pub index: i32,
 }
 impl OscRoute for TrackIndexRoute {
-    type SendParams = TrackIndexArgs;
-    type ReceiveParams = TrackIndexParams;
+    type Selector = TrackIndexArgs;
+    type Data = TrackIndexParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "index"] => Some(TrackIndexParams {
                 track_guid: track_guid.to_string(),
@@ -124,7 +118,7 @@ impl OscRoute for TrackIndexRoute {
         }
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         vec![OscPacket::Message(OscMessage {
             addr: format!("/track/{}/index", track_guid).to_string(),
@@ -133,9 +127,9 @@ impl OscRoute for TrackIndexRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let index = reaper.get_media_track_info_value(track, TrackAttributeKey::TrackNumber);
@@ -161,10 +155,10 @@ pub struct TrackDeleteArgs {
     pub track_guid: String,
 }
 impl OscRoute for TrackDeleteRoute {
-    type SendParams = TrackDeleteArgs;
-    type ReceiveParams = TrackDeleteParams;
+    type Selector = TrackDeleteArgs;
+    type Data = TrackDeleteParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "delete"] => Some(TrackDeleteParams {
                 track_guid: track_guid.to_string(),
@@ -173,11 +167,7 @@ impl OscRoute for TrackDeleteRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        _: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, _: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             reaper.delete_track(track);
@@ -185,17 +175,14 @@ impl OscRoute for TrackDeleteRoute {
         Ok(())
     }
 
-    fn build_packets(args: Self::SendParams, _: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, _: &Reaper) -> Vec<OscPacket> {
         vec![OscPacket::Message(OscMessage {
             addr: format!("/track/{}/delete", args.track_guid).to_string(),
             args: vec![],
         })]
     }
 
-    fn collect_send_params(
-        params: &Self::ReceiveParams,
-        _: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    fn collect_send_params(params: &Self::Data, _: &Reaper) -> Result<Self::Selector, RouteError> {
         Ok(TrackDeleteArgs {
             track_guid: params.track_guid.clone(),
         })
@@ -223,10 +210,10 @@ pub struct TrackNameArgs {
 }
 
 impl OscRoute for TrackNameRoute {
-    type SendParams = TrackNameArgs;
-    type ReceiveParams = TrackNameParams;
+    type Selector = TrackNameArgs;
+    type Data = TrackNameParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "name"] => Some(TrackNameParams {
                 track_guid: track_guid.to_string(),
@@ -235,11 +222,7 @@ impl OscRoute for TrackNameRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        msg: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, msg: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         let name = msg.args[0].clone().string().ok_or_else(|| {
             ReceiverError::BadValue("Invalid track name, expected a string".to_string())
@@ -250,7 +233,7 @@ impl OscRoute for TrackNameRoute {
         Ok(())
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         vec![OscPacket::Message(OscMessage {
             addr: format!("/track/{}/name", track_guid).to_string(),
@@ -259,9 +242,9 @@ impl OscRoute for TrackNameRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let name = reaper
@@ -293,10 +276,10 @@ pub struct TrackSelectedParams {
 }
 
 impl OscRoute for TrackSelectedRoute {
-    type SendParams = reaper_medium::SetSurfaceSelectedArgs;
-    type ReceiveParams = TrackSelectedParams;
+    type Selector = reaper_medium::SetSurfaceSelectedArgs;
+    type Data = TrackSelectedParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "selected"] => Some(TrackSelectedParams {
                 track_guid: track_guid.to_string(),
@@ -305,11 +288,7 @@ impl OscRoute for TrackSelectedRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        _: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, _: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             reaper.set_only_track_selected(Some(track));
@@ -317,7 +296,7 @@ impl OscRoute for TrackSelectedRoute {
         Ok(())
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         vec![OscPacket::Message(OscMessage {
             addr: format!("/track/{}/selected", track_guid).to_string(),
@@ -326,9 +305,9 @@ impl OscRoute for TrackSelectedRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let is_selected = reaper.get_media_track_info_value(track, TrackAttributeKey::Selected);
@@ -356,10 +335,10 @@ pub struct TrackVolumeParams {
 }
 
 impl OscRoute for TrackVolumeRoute {
-    type SendParams = reaper_medium::SetSurfaceVolumeArgs;
-    type ReceiveParams = TrackVolumeParams;
+    type Selector = reaper_medium::SetSurfaceVolumeArgs;
+    type Data = TrackVolumeParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "volume"] => Some(TrackVolumeParams {
                 track_guid: track_guid.to_string(),
@@ -368,11 +347,7 @@ impl OscRoute for TrackVolumeRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        msg: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, msg: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         let volume_raw = msg.args[0].clone().float().ok_or_else(|| {
             ReceiverError::BadValue("Invalid volume value, expected a float".to_string())
@@ -392,7 +367,7 @@ impl OscRoute for TrackVolumeRoute {
         }
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         let vol_db = args.volume.to_db_ex(reaper_medium::Db::MINUS_150_DB);
         let vol_lin = reaper.db2slider(vol_db);
@@ -404,9 +379,9 @@ impl OscRoute for TrackVolumeRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let volume = reaper.get_media_track_info_value(track, TrackAttributeKey::Vol);
@@ -434,10 +409,10 @@ pub struct TrackPanParams {
 }
 
 impl OscRoute for TrackPanRoute {
-    type SendParams = reaper_medium::SetSurfacePanArgs;
-    type ReceiveParams = TrackPanParams;
+    type Selector = reaper_medium::SetSurfacePanArgs;
+    type Data = TrackPanParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "pan"] => Some(TrackPanParams {
                 track_guid: track_guid.to_string(),
@@ -446,11 +421,7 @@ impl OscRoute for TrackPanRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        msg: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, msg: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             reaper.set_media_track_info_value(
@@ -462,7 +433,7 @@ impl OscRoute for TrackPanRoute {
         Ok(())
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         vec![OscPacket::Message(OscMessage {
             addr: format!("/track/{}/pan", track_guid).to_string(),
@@ -471,9 +442,9 @@ impl OscRoute for TrackPanRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let pan = reaper.get_media_track_info_value(track, TrackAttributeKey::Pan);
@@ -501,10 +472,10 @@ pub struct TrackMuteParams {
 }
 
 impl OscRoute for TrackMuteRoute {
-    type SendParams = reaper_medium::SetSurfaceMuteArgs;
-    type ReceiveParams = TrackMuteParams;
+    type Selector = reaper_medium::SetSurfaceMuteArgs;
+    type Data = TrackMuteParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "mute"] => Some(TrackMuteParams {
                 track_guid: track_guid.to_string(),
@@ -513,11 +484,7 @@ impl OscRoute for TrackMuteRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        msg: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, msg: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             reaper.csurf_on_mute_change_ex(
@@ -529,7 +496,7 @@ impl OscRoute for TrackMuteRoute {
         Ok(())
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         vec![OscPacket::Message(OscMessage {
             addr: format!("/track/{}/mute", track_guid).to_string(),
@@ -538,9 +505,9 @@ impl OscRoute for TrackMuteRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let is_mute = reaper.get_media_track_info_value(track, TrackAttributeKey::Mute);
@@ -568,10 +535,10 @@ pub struct TrackSoloParams {
 }
 
 impl OscRoute for TrackSoloRoute {
-    type SendParams = reaper_medium::SetSurfaceSoloArgs;
-    type ReceiveParams = TrackSoloParams;
+    type Selector = reaper_medium::SetSurfaceSoloArgs;
+    type Data = TrackSoloParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "solo"] => Some(TrackSoloParams {
                 track_guid: track_guid.to_string(),
@@ -580,11 +547,7 @@ impl OscRoute for TrackSoloRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        msg: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, msg: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             reaper.csurf_on_solo_change_ex(
@@ -596,7 +559,7 @@ impl OscRoute for TrackSoloRoute {
         Ok(())
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         vec![OscPacket::Message(OscMessage {
             addr: format!("/track/{}/solo", track_guid).to_string(),
@@ -605,9 +568,9 @@ impl OscRoute for TrackSoloRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let is_solo = reaper.get_media_track_info_value(track, TrackAttributeKey::Solo);
@@ -635,10 +598,10 @@ pub struct TrackRecArmParams {
 }
 
 impl OscRoute for TrackRecArmRoute {
-    type SendParams = reaper_medium::SetSurfaceRecArmArgs;
-    type ReceiveParams = TrackRecArmParams;
+    type Selector = reaper_medium::SetSurfaceRecArmArgs;
+    type Data = TrackRecArmParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "rec-arm"] => Some(TrackRecArmParams {
                 track_guid: track_guid.to_string(),
@@ -647,11 +610,7 @@ impl OscRoute for TrackRecArmRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        msg: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, msg: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let mode = if msg.args[0].clone().bool().unwrap() {
@@ -664,7 +623,7 @@ impl OscRoute for TrackRecArmRoute {
         Ok(())
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         vec![OscPacket::Message(OscMessage {
             addr: format!("/track/{}/rec-arm", track_guid).to_string(),
@@ -673,9 +632,9 @@ impl OscRoute for TrackRecArmRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let is_rec_arm = reaper.get_media_track_info_value(track, TrackAttributeKey::RecArm);
@@ -710,10 +669,10 @@ pub struct TrackSendGuidArgs {
 }
 
 impl OscRoute for TrackSendGuidRoute {
-    type SendParams = TrackSendGuidArgs;
-    type ReceiveParams = TrackSendGuidParams;
+    type Selector = TrackSendGuidArgs;
+    type Data = TrackSendGuidParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "send", send_index, "guid"] => Some(TrackSendGuidParams {
                 track_guid: track_guid.to_string(),
@@ -723,17 +682,13 @@ impl OscRoute for TrackSendGuidRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        _: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, _: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let _ = get_track_by_guid(reaper, &params.track_guid)?;
         // This route is read-only, so we don't need to do anything here.
         Ok(())
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         vec![OscPacket::Message(OscMessage {
             addr: format!("/track/{}/send/{}/guid", track_guid, args.send_index).to_string(),
@@ -742,9 +697,9 @@ impl OscRoute for TrackSendGuidRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let send_track = reaper
@@ -784,10 +739,10 @@ pub struct TrackSendVolumeParams {
 }
 
 impl OscRoute for TrackSendVolumeRoute {
-    type SendParams = reaper_medium::ExtSetSendVolumeArgs;
-    type ReceiveParams = TrackSendVolumeParams;
+    type Selector = reaper_medium::ExtSetSendVolumeArgs;
+    type Data = TrackSendVolumeParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "send", send_index, "volume"] => Some(TrackSendVolumeParams {
                 track_guid: track_guid.to_string(),
@@ -797,11 +752,7 @@ impl OscRoute for TrackSendVolumeRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        msg: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, msg: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         let volume_raw = msg.args[0].clone().float().ok_or_else(|| {
             ReceiverError::BadValue("Invalid volume value, expected a float".to_string())
@@ -828,7 +779,7 @@ impl OscRoute for TrackSendVolumeRoute {
         Ok(())
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         let vol_db = args.volume.to_db_ex(reaper_medium::Db::MINUS_150_DB);
         let vol_lin = reaper.db2slider(vol_db);
@@ -840,9 +791,9 @@ impl OscRoute for TrackSendVolumeRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let volume = reaper.get_track_send_info_value(
@@ -878,10 +829,10 @@ pub struct TrackSendPanParams {
 }
 
 impl OscRoute for TrackSendPanRoute {
-    type SendParams = reaper_medium::ExtSetSendPanArgs;
-    type ReceiveParams = TrackSendPanParams;
+    type Selector = reaper_medium::ExtSetSendPanArgs;
+    type Data = TrackSendPanParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "send", send_index, "pan"] => Some(TrackSendPanParams {
                 track_guid: track_guid.to_string(),
@@ -891,11 +842,7 @@ impl OscRoute for TrackSendPanRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        msg: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, msg: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let track_send_ref = reaper_medium::TrackSendRef::Send(
@@ -915,7 +862,7 @@ impl OscRoute for TrackSendPanRoute {
         Ok(())
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         vec![OscPacket::Message(OscMessage {
             addr: format!("/track/{}/send/{}/pan", track_guid, args.send_index).to_string(),
@@ -924,9 +871,9 @@ impl OscRoute for TrackSendPanRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let pan = reaper.get_track_send_info_value(
@@ -967,10 +914,10 @@ pub struct TrackColorArgs {
 }
 
 impl OscRoute for TrackColorRoute {
-    type SendParams = TrackColorArgs;
-    type ReceiveParams = TrackColorParams;
+    type Selector = TrackColorArgs;
+    type Data = TrackColorParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["track", track_guid, "color"] => Some(TrackColorParams {
                 track_guid: track_guid.to_string(),
@@ -979,11 +926,7 @@ impl OscRoute for TrackColorRoute {
         }
     }
 
-    fn receive(
-        params: Self::ReceiveParams,
-        msg: &OscMessage,
-        reaper: &Reaper,
-    ) -> Result<(), ReceiverError> {
+    fn receive(params: Self::Data, msg: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let r = msg.args[0].clone().int().ok_or_else(|| {
@@ -1007,7 +950,7 @@ impl OscRoute for TrackColorRoute {
         Ok(())
     }
 
-    fn build_packets(args: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(args: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let track_guid = get_track_guid(reaper, args.track);
         vec![OscPacket::Message(OscMessage {
             addr: format!("/track/{}/color", track_guid).to_string(),
@@ -1020,9 +963,9 @@ impl OscRoute for TrackColorRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         let track = get_track_by_guid(reaper, &params.track_guid)?;
         unsafe {
             let color = reaper.get_set_media_track_info_get_custom_color(track);
@@ -1046,17 +989,17 @@ pub struct AllTracksRoute;
 pub struct AllTracksParams {}
 pub struct AllTracksArgs {}
 impl OscRoute for AllTracksRoute {
-    type SendParams = AllTracksArgs;
-    type ReceiveParams = AllTracksParams;
+    type Selector = AllTracksArgs;
+    type Data = AllTracksParams;
 
-    fn matcher(segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(segments: &[&str]) -> Option<Self::Data> {
         match segments {
             ["all_tracks"] => Some(AllTracksParams {}),
             _ => None,
         }
     }
 
-    fn build_packets(_: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket> {
+    fn build_packets(_: Self::Selector, reaper: &Reaper) -> Vec<OscPacket> {
         let mut packets = Vec::new();
         let num_tracks = reaper.count_tracks(reaper_medium::ProjectContext::CurrentProject);
         for i in 0..num_tracks {
@@ -1204,9 +1147,9 @@ impl OscRoute for AllTracksRoute {
     }
 
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        params: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError> {
+    ) -> Result<Self::Selector, RouteError> {
         Ok(AllTracksArgs {})
     }
 }

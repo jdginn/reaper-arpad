@@ -71,28 +71,28 @@ impl std::fmt::Display for RouteError {
 }
 
 pub(crate) trait OscRoute {
-    type SendParams;
-    type ReceiveParams;
+    type Selector;
+    type Data;
 
-    fn matcher(_segments: &[&str]) -> Option<Self::ReceiveParams> {
+    fn matcher(_segments: &[&str]) -> Option<Self::Data> {
         // Default case is to do nothing if not @writeable or @queryable
         None
     }
     fn receive(
-        _params: Self::ReceiveParams,
+        _data: Self::Data,
         _msg: &OscMessage,
         _reaper: &Reaper,
     ) -> Result<(), ReceiverError> {
         // Default case is do nothing if not @writeable
         Ok(())
     }
-    fn build_packets(params: Self::SendParams, reaper: &Reaper) -> Vec<OscPacket>;
+    fn build_packets(selector: Self::Selector, reaper: &Reaper) -> Vec<OscPacket>;
 
     /// Given receive params and reaper, build the corresponding SendParams for query
     fn collect_send_params(
-        params: &Self::ReceiveParams,
+        data: &Self::Data,
         reaper: &Reaper,
-    ) -> Result<Self::SendParams, RouteError>;
+    ) -> Result<Self::Selector, RouteError>;
 }
 
 fn dispatch_route<T: OscRoute>(
