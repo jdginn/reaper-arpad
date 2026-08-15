@@ -4,6 +4,8 @@ use crate::{
 };
 use rosc::{OscMessage, OscPacket, OscType};
 
+use crate::fx_routes;
+
 /// @osc-doc
 /// @readable
 /// @queryable
@@ -1180,6 +1182,21 @@ impl OscRoute for AllTracksRoute {
                 )
                 .unwrap();
                 packets.extend(TrackSendPanRoute::build_packets(send_pan_args, reaper));
+            }
+            let track_fx_count = unsafe { reaper.track_fx_get_count(track) };
+            for i in 0..track_fx_count {
+                let track_fx_info_args = fx_routes::TrackFXInfoRoute::collect_send_params(
+                    &fx_routes::TrackFXInfoParams {
+                        track_guid: track_guid.clone(),
+                        fx_idx: i,
+                    },
+                    reaper,
+                )
+                .unwrap();
+                packets.extend(fx_routes::TrackFXInfoRoute::build_packets(
+                    track_fx_info_args,
+                    reaper,
+                ));
             }
             // TODO: add fx routes
         }
