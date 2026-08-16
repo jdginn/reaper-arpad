@@ -3,7 +3,7 @@ use std::time::SystemTime;
 
 use rosc::{OscBundle, OscMessage, OscPacket, OscTime, OscType};
 
-use crate::{get_track_by_guid, OscRoute, Reaper, ReceiverError, RouteError};
+use crate::{get_track_by_guid, get_track_guid, OscRoute, Reaper, ReceiverError, RouteError};
 
 fn fx_guid_to_string(guid: reaper_low::raw::GUID) -> String {
     format!(
@@ -970,6 +970,15 @@ fn collect_track_param_info(
             params.param_idx,
         )
     };
+    // let (normal_step, small_step, large_step, toggle) = match param_step_size {
+    //     Some(reaper_medium::GetParameterStepSizesResult::Normal {
+    //         normal_step,
+    //         small_step,
+    //         large_step,
+    //     }) => (Some(normal_step), small_step, large_step, true),
+    //     Some(reaper_medium::GetParameterStepSizesResult::Toggle) => (None, None, None, true),
+    //     None => (None, None, None, false),
+    // };
     Ok(ParamInfo {
         name: param_name.to_string(),
         value: param_ex.current_value,
@@ -977,6 +986,10 @@ fn collect_track_param_info(
         min: param_ex.min_value,
         max: param_ex.max_value,
         mid: param_ex.mid_value,
+        // normal_step,
+        // small_step,
+        // large_step,
+        // toggle,
         ..Default::default()
     })
 }
@@ -1154,6 +1167,147 @@ impl OscRoute for FxInfoParamMaxRoute {
 }
 
 /// @osc-doc
+/// @readable
+/// @queryable
+/// OSC Address: /fxinfo/{ident}/param/{param_idx}/toggle
+/// - params:
+///   - ident (string): unique identifier for the FX
+///   - param_idx (int): index of the parameter
+/// - args:
+///   - toggle (bool): is this param toggleable?
+pub struct FxInfoParamToggleRoute;
+
+impl OscRoute for FxInfoParamToggleRoute {
+    type Data = (String, u32, bool); // (ident, param_idx, toggle)
+    type Selector = (String, u32); // (ident, param_idx)
+
+    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
+        match segments {
+            ["fxinfo", ident, "param", param_idx, "toggle"] => {
+                Some((ident.to_string(), param_idx.parse().ok()?))
+            }
+            _ => None,
+        }
+    }
+
+    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+        vec![OscPacket::Message(OscMessage {
+            addr: format!("/fxinfo/{}/param/{}/toggle", args.0, args.1).to_string(),
+            args: vec![OscType::Bool(args.2)],
+        })]
+    }
+
+    fn collect_data(_params: &Self::Selector, _reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        Ok((String::new(), 0, false))
+    }
+}
+
+/// @osc-doc
+/// @readable
+/// @queryable
+/// OSC Address: /fxinfo/{ident}/param/{param_idx}/normal_step
+/// - params:
+///   - ident (string): unique identifier for the FX
+///   - param_idx (int): index of the parameter
+/// - args:
+///   - normal_step (float): normal_step size
+pub struct FxInfoParamNormalStepRoute;
+impl OscRoute for FxInfoParamNormalStepRoute {
+    type Data = (String, u32, f64); // (ident, param_idx, normal_step)
+    type Selector = (String, u32); // (ident, param_idx)
+
+    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
+        match segments {
+            ["fxinfo", ident, "param", param_idx, "normal_step"] => {
+                Some((ident.to_string(), param_idx.parse().ok()?))
+            }
+            _ => None,
+        }
+    }
+
+    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+        vec![OscPacket::Message(OscMessage {
+            addr: format!("/fxinfo/{}/param/{}/normal_step", args.0, args.1).to_string(),
+            args: vec![OscType::Float(args.2 as f32)],
+        })]
+    }
+
+    fn collect_data(_params: &Self::Selector, _reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        Ok((String::new(), 0, 0.0))
+    }
+}
+
+/// @osc-docs
+/// @readable
+/// @queryable
+/// OSC Address: /fxinfo/{ident}/param/{param_idx}/small_step
+/// - params:
+///   - ident (string): unique identifier for the FX
+///   - param_idx (int): index of the parameter
+/// - args:
+///   - normal_step (float): small_step size
+pub struct FxInfoParamSmallStepRoute;
+impl OscRoute for FxInfoParamSmallStepRoute {
+    type Data = (String, u32, f64); // (ident, param_idx, small_step)
+    type Selector = (String, u32); // (ident, param_idx)
+
+    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
+        match segments {
+            ["fxinfo", ident, "param", param_idx, "small_step"] => {
+                Some((ident.to_string(), param_idx.parse().ok()?))
+            }
+            _ => None,
+        }
+    }
+
+    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+        vec![OscPacket::Message(OscMessage {
+            addr: format!("/fxinfo/{}/param/{}/small_step", args.0, args.1).to_string(),
+            args: vec![OscType::Float(args.2 as f32)],
+        })]
+    }
+
+    fn collect_data(_params: &Self::Selector, _reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        Ok((String::new(), 0, 0.0))
+    }
+}
+
+/// @osc-docs
+/// @readable
+/// @queryable
+/// OSC Address: /fxinfo/{ident}/param/{param_idx}/large_step
+/// - params:
+///   - ident (string): unique identifier for the FX
+///   - param_idx (int): index of the parameter
+/// - args:
+///   - normal_step (float): large_step size
+pub struct FxInfoParamLargeStepRoute;
+impl OscRoute for FxInfoParamLargeStepRoute {
+    type Data = (String, u32, f64); // (ident, param_idx, large_step)
+    type Selector = (String, u32); // (ident, param_idx)
+
+    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
+        match segments {
+            ["fxinfo", ident, "param", param_idx, "large_step"] => {
+                Some((ident.to_string(), param_idx.parse().ok()?))
+            }
+            _ => None,
+        }
+    }
+
+    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+        vec![OscPacket::Message(OscMessage {
+            addr: format!("/fxinfo/{}/param/{}/large_step", args.0, args.1).to_string(),
+            args: vec![OscType::Float(args.2 as f32)],
+        })]
+    }
+
+    fn collect_data(_params: &Self::Selector, _reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        Ok((String::new(), 0, 0.0))
+    }
+}
+
+/// @osc-doc
 /// @queryable
 /// Replies with many OSC messages reporting the following for all FX on all tracks:
 /// OSC Address: /fxinfo
@@ -1211,6 +1365,28 @@ impl OscRoute for AllFxInfoRoute {
                         (fx_info.name.clone(), param_idx as u32, param.max),
                         _reaper,
                     ));
+                    msg_content.extend(FxInfoParamToggleRoute::build_packets(
+                        (fx_info.name.clone(), param_idx as u32, param.toggle),
+                        _reaper,
+                    ));
+                    if let Some(normal_step) = param.normal_step {
+                        msg_content.extend(FxInfoParamNormalStepRoute::build_packets(
+                            (fx_info.name.clone(), param_idx as u32, normal_step),
+                            _reaper,
+                        ));
+                    }
+                    if let Some(small_step) = param.small_step {
+                        msg_content.extend(FxInfoParamSmallStepRoute::build_packets(
+                            (fx_info.name.clone(), param_idx as u32, small_step),
+                            _reaper,
+                        ));
+                    }
+                    if let Some(large_step) = param.large_step {
+                        msg_content.extend(FxInfoParamLargeStepRoute::build_packets(
+                            (fx_info.name.clone(), param_idx as u32, large_step),
+                            _reaper,
+                        ));
+                    }
                     messages.push(OscPacket::Bundle(OscBundle {
                         timetag: OscTime::try_from(SystemTime::now()).unwrap(),
                         content: msg_content,
@@ -1288,6 +1464,14 @@ impl OscRoute for AllFxInfoRoute {
                     reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
                 );
                 for param_idx in 0..num_params {
+                    // params.push(collect_track_param_info(
+                    //     &TrackFXParamSelector {
+                    //         track_guid: get_track_guid(reaper, track),
+                    //         fx_idx: fx_index,
+                    //         param_idx,
+                    //     },
+                    //     reaper,
+                    // )?);
                     let param_name = reaper
                         .track_fx_get_param_name(
                             track,
@@ -1301,17 +1485,33 @@ impl OscRoute for AllFxInfoRoute {
                         reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
                         param_idx,
                     );
-                    // let param_step_size = reaper.track_fx_get_parameter_step_sizes(
-                    //     track,
-                    //     reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
-                    //     param_idx,
-                    // );
+                    let param_step_size = reaper.track_fx_get_parameter_step_sizes(
+                        track,
+                        reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
+                        param_idx,
+                    );
+                    let toggle = matches!(
+                        param_step_size,
+                        Some(reaper_medium::GetParameterStepSizesResult::Toggle)
+                    );
+                    let (normal_step, small_step, large_step) = match param_step_size {
+                        Some(reaper_medium::GetParameterStepSizesResult::Normal {
+                            normal_step,
+                            small_step,
+                            large_step,
+                        }) => (Some(normal_step), small_step, large_step),
+                        _ => (None, None, None),
+                    };
                     params.push(ParamInfo {
                         name: param_name.into_inner().to_string_lossy().to_string(), //TODO: fixme
                         value: param_ex.current_value,
                         formatted_value: None,
                         min: param_ex.min_value,
                         max: param_ex.max_value,
+                        normal_step,
+                        small_step,
+                        large_step,
+                        toggle,
                         ..Default::default()
                     });
                 }

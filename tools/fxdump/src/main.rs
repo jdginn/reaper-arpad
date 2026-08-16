@@ -13,8 +13,12 @@ const TIMEOUT_SECS: u64 = 5;
 struct FxParam {
     name: String,
     index: u32,
+    is_toggle: Option<bool>,
     min: f32,
     max: f32,
+    step_size_normal: Option<f32>,
+    step_size_large: Option<f32>,
+    step_size_small: Option<f32>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -127,6 +131,10 @@ fn ensure_param_exists(fx_entry: &mut FxInfo, param_idx: u32) -> &mut FxParam {
             index: param_idx,
             min: 0.0,
             max: 1.0,
+            is_toggle: None,
+            step_size_normal: None,
+            step_size_large: None,
+            step_size_small: None,
         });
         &mut fx_entry.params[new_index]
     }
@@ -171,6 +179,21 @@ fn process_message(
                 }
             }
         }
+        ["fxinfo", fx_ident, "param", param_idx_str, "toggle"] => {
+            if let Ok(param_idx) = param_idx_str.parse::<u32>() {
+                if let Some(OscType::Bool(is_toggle)) = msg.args.first() {
+                    let fx_entry = fx_data
+                        .entry(fx_ident.to_string())
+                        .or_insert_with(|| FxInfo {
+                            fx_name: String::new(),
+                            params: vec![],
+                        });
+
+                    let param = ensure_param_exists(fx_entry, param_idx);
+                    param.is_toggle = Some(*is_toggle);
+                }
+            }
+        }
         ["fxinfo", fx_ident, "param", param_idx_str, "min"] => {
             if let Ok(param_idx) = param_idx_str.parse::<u32>() {
                 if let Some(OscType::Float(min_val)) = msg.args.first() {
@@ -198,6 +221,51 @@ fn process_message(
 
                     let param = ensure_param_exists(fx_entry, param_idx);
                     param.max = *max_val;
+                }
+            }
+        }
+        ["fxinfo", fx_ident, "param", param_idx_str, "normal_step"] => {
+            if let Ok(param_idx) = param_idx_str.parse::<u32>() {
+                if let Some(OscType::Float(step_size_normal)) = msg.args.first() {
+                    let fx_entry = fx_data
+                        .entry(fx_ident.to_string())
+                        .or_insert_with(|| FxInfo {
+                            fx_name: String::new(),
+                            params: vec![],
+                        });
+
+                    let param = ensure_param_exists(fx_entry, param_idx);
+                    param.step_size_normal = Some(*step_size_normal);
+                }
+            }
+        }
+        ["fxinfo", fx_ident, "param", param_idx_str, "small_step"] => {
+            if let Ok(param_idx) = param_idx_str.parse::<u32>() {
+                if let Some(OscType::Float(step_size_small)) = msg.args.first() {
+                    let fx_entry = fx_data
+                        .entry(fx_ident.to_string())
+                        .or_insert_with(|| FxInfo {
+                            fx_name: String::new(),
+                            params: vec![],
+                        });
+
+                    let param = ensure_param_exists(fx_entry, param_idx);
+                    param.step_size_large = Some(*step_size_small);
+                }
+            }
+        }
+        ["fxinfo", fx_ident, "param", param_idx_str, "large_step"] => {
+            if let Ok(param_idx) = param_idx_str.parse::<u32>() {
+                if let Some(OscType::Float(step_size_large)) = msg.args.first() {
+                    let fx_entry = fx_data
+                        .entry(fx_ident.to_string())
+                        .or_insert_with(|| FxInfo {
+                            fx_name: String::new(),
+                            params: vec![],
+                        });
+
+                    let param = ensure_param_exists(fx_entry, param_idx);
+                    param.step_size_large = Some(*step_size_large);
                 }
             }
         }
