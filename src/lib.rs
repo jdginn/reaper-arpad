@@ -86,10 +86,18 @@ pub(crate) trait OscRoute {
         // Default case is do nothing if not @writeable
         Ok(())
     }
-    fn build_packets(data: Self::Data, reaper: &Reaper) -> Vec<OscPacket>;
+    fn build_packets(data: Self::Data, reaper: &Reaper) -> Vec<OscPacket> {
+        // Default case is to do nothing if not @readable or @queryable
+        vec![]
+    }
 
     /// Given receive params and reaper, build the corresponding SendParams for query
-    fn collect_data(selector: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError>;
+    fn collect_data(selector: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        // Default case is to do nothing if not @readable or @queryable
+        Err(RouteError::ValueNotFound(
+            "collect_data not implemented for this route".to_string(),
+        ))
+    }
 }
 
 fn dispatch_route<T: OscRoute>(
@@ -369,7 +377,7 @@ impl ControlSurface for ArpadSurface {
             Ok(value) => Some(value.to_string()),
             Err(..) => None,
         };
-        TrackFXParamValueRoute::build_packets(
+        TrackFXParamValueNormalizedRoute::build_packets(
             TrackFXParamData {
                 track_guid: get_track_guid(&self.reaper, args.track),
                 fx_idx: args.fx_index,
@@ -410,6 +418,19 @@ impl ControlSurface for ArpadSurface {
             )
             .unwrap();
             TrackFXNameRoute::build_packets(data, &self.reaper)
+                .into_iter()
+                .for_each(|packet| {
+                    self.osc_sender.send(packet).unwrap();
+                });
+            let data = TrackFXEnabledRoute::collect_data(
+                &TrackFXSelector {
+                    track_guid: get_track_guid(&self.reaper, args.track),
+                    fx_idx,
+                },
+                &self.reaper,
+            )
+            .unwrap();
+            TrackFXEnabledRoute::build_packets(data, &self.reaper)
                 .into_iter()
                 .for_each(|packet| {
                     self.osc_sender.send(packet).unwrap();
@@ -521,10 +542,13 @@ fn handle_packet(reaper: Reaper, packet: OscPacket, osc_sender: &Sender<OscPacke
             dispatch_route::<TrackColorRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXGuidRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXNameRoute>(&segments, &msg, &reaper, osc_sender);
+            dispatch_route::<TrackFXInstantiateRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXEnabledRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXParamCountRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXParamNameRoute>(&segments, &msg, &reaper, osc_sender);
-            dispatch_route::<TrackFXParamValueRoute>(&segments, &msg, &reaper, osc_sender);
+            dispatch_route::<TrackFXParamValueNormalizedRoute>(
+                &segments, &msg, &reaper, osc_sender,
+            );
             dispatch_route::<TrackFXParamMinRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXParamMaxRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXInfoRoute>(&segments, &msg, &reaper, osc_sender);

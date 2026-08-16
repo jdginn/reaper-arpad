@@ -1027,7 +1027,6 @@ impl OscRoute for AllTracksRoute {
                     reaper,
                 ));
             }
-            // TODO: add fx routes
         }
         packets
     }
