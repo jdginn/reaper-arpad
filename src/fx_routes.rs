@@ -1,6 +1,10 @@
-use std::ffi::{CStr, CString};
+use std::borrow::Cow;
+use std::ffi::CStr;
+use std::os::raw::c_char;
+use std::ptr;
 use std::time::SystemTime;
 
+use reaper_medium::ReaperString;
 use rosc::{OscBundle, OscMessage, OscPacket, OscTime, OscType};
 
 use crate::{get_track_by_guid, get_track_guid, OscRoute, Reaper, ReceiverError, RouteError};
@@ -22,6 +26,11 @@ fn fx_guid_to_string(guid: reaper_low::raw::GUID) -> String {
     )
 }
 
+fn reaper_string_lossy(rs: ReaperString) -> String {
+    let cstr = rs.into_inner(); // CString
+    cstr.to_string_lossy().into_owned() // replaces invalid UTF-8 with �
+}
+
 #[derive(Clone, Default)]
 pub struct ParamInfo {
     pub fx_name: String,
@@ -39,12 +48,18 @@ pub struct ParamInfo {
     pub named_config_value: Option<String>,
 }
 #[derive(Clone)]
+pub struct PresumedEnumVariants {
+    pub param_idx: u32,
+    pub values: Vec<(usize, String)>,
+}
+#[derive(Clone)]
 pub struct FxInfo {
     pub name: String,
     pub guid: reaper_low::raw::GUID,
     pub enabled: bool,
     pub num_params: u32,
     pub params: Vec<ParamInfo>,
+    pub presumed_enum_values: Vec<PresumedEnumVariants>,
 }
 
 #[derive(Clone, Debug)]
@@ -106,7 +121,7 @@ impl OscRoute for TrackFXNameRoute {
                 .track_fx_get_fx_name(
                     track,
                     reaper_medium::TrackFxLocation::NormalFxChain(selector.fx_idx),
-                    24, // Name length in bytes TODO: what size makes sense here?
+                    1024, // Name length in bytes TODO: what size makes sense here?
                 )
                 .unwrap();
             Ok((selector.clone(), fx_name.to_string()))
@@ -935,6 +950,7 @@ impl OscRoute for TrackFXInfoRoute {
                     enabled,
                     num_params,
                     params: fx_params,
+                    presumed_enum_values: Vec::new(),
                 },
             })
         }
@@ -1308,6 +1324,76 @@ impl OscRoute for FxInfoParamLargeStepRoute {
 }
 
 /// @osc-doc
+/// @readable
+/// @queryable
+/// OSC Address: /fxinfo/{ident}/param/{param_idx}/presumed_enum_variant
+/// - params:
+///   - ident (string): unique identifier for the FX
+///   - param_idx (int): index of the parameter
+/// - args:
+///   - normalized_value (float)
+///   - formatted_value (string)
+pub struct FxInfoParamPresumedEnumVariant;
+impl OscRoute for FxInfoParamPresumedEnumVariant {
+    type Data = (String, u32, f64, String); // (ident, param_idx, normalized_value, formatted_value)
+    type Selector = (String, u32); // (ident, param_idx)
+
+    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
+        match segments {
+            ["fxinfo", ident, "param", param_idx, "presumed_enum_variant"] => {
+                Some((ident.to_string(), param_idx.parse().ok()?))
+            }
+            _ => None,
+        }
+    }
+
+    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+        vec![OscPacket::Message(OscMessage {
+            addr: format!("/fxinfo/{}/param/{}/presumed_enum_variant", args.0, args.1).to_string(),
+            args: vec![
+                OscType::Float(args.2 as f32),
+                OscType::String(args.3 as String),
+            ],
+        })]
+    }
+}
+
+/// @osc-doc
+/// @readable
+/// @queryable
+/// OSC Address: /fxinfo/{ident}/param/{param_idx}/formatted_value
+/// - params:
+///   - ident (string): unique identifier for the FX
+///   - param_idx (int): index of the parameter
+/// - args:
+///   - formatted_value (string): formatted value of the parameter
+pub struct FxInfoParamValueFormattedRoute;
+impl OscRoute for FxInfoParamValueFormattedRoute {
+    type Data = (String, u32, String); // (ident, param_idx, formatted_value)
+    type Selector = (String, u32); // (ident, param_idx)
+
+    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
+        match segments {
+            ["fxinfo", ident, "param", param_idx, "formatted_value"] => {
+                Some((ident.to_string(), param_idx.parse().ok()?))
+            }
+            _ => None,
+        }
+    }
+
+    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+        vec![OscPacket::Message(OscMessage {
+            addr: format!("/fxinfo/{}/param/{}/formatted_value", args.0, args.1).to_string(),
+            args: vec![OscType::String(args.2)],
+        })]
+    }
+
+    fn collect_data(_params: &Self::Selector, _reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        Ok((String::new(), 0, String::new()))
+    }
+}
+
+/// @osc-doc
 /// @queryable
 /// Replies with many OSC messages reporting the following for all FX on all tracks:
 /// OSC Address: /fxinfo
@@ -1392,6 +1478,19 @@ impl OscRoute for AllFxInfoRoute {
                         content: msg_content,
                     }));
                 }
+                for this_parm_presumed_enum_variants in fx_info.presumed_enum_values.clone() {
+                    for (enum_idx, enum_value) in this_parm_presumed_enum_variants.values.iter() {
+                        messages.extend(FxInfoParamPresumedEnumVariant::build_packets(
+                            (
+                                fx_info.name.clone(),
+                                this_parm_presumed_enum_variants.param_idx,
+                                *enum_idx as f64,
+                                enum_value.clone(),
+                            ),
+                            _reaper,
+                        ));
+                    }
+                }
                 messages
             })
             .collect()
@@ -1399,31 +1498,34 @@ impl OscRoute for AllFxInfoRoute {
 
     fn collect_data(_params: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
         fn enum_installed_fx(reaper: &Reaper, index: i32) -> Option<(String, String)> {
-            // Allocate zero-initialized buffers
             unsafe {
-                let name_buf = std::ffi::CString::from_vec_unchecked(vec![0u8; 256]);
-                let ident_buf = std::ffi::CString::from_vec_unchecked(vec![0u8; 256]);
+                let mut name_ptr: *const c_char = ptr::null();
+                let mut ident_ptr: *const c_char = ptr::null();
 
-                // Prepare mutable raw pointers to store `*const i8`
-                let mut name_ptr: *const i8 = name_buf.as_ptr();
-                let mut ident_ptr: *const i8 = ident_buf.as_ptr();
-
-                // Cast mutable references to mutable pointers
-                let name_out_ptr: *mut *const i8 = &mut name_ptr;
-                let ident_out_ptr: *mut *const i8 = &mut ident_ptr;
-
-                // Make the unsafe FFI call
-                if !reaper
+                let ok = reaper
                     .low()
-                    .EnumInstalledFX(index, name_out_ptr, ident_out_ptr)
-                {
+                    .EnumInstalledFX(index, &mut name_ptr, &mut ident_ptr);
+
+                if !ok {
                     return None;
                 }
 
-                // Convert results from raw buffer to Strings
-                let name = CStr::from_ptr(name_ptr).to_string_lossy().into_owned();
+                // Defensive: some APIs may succeed but still return nulls.
+                let name = if name_ptr.is_null() {
+                    String::new()
+                } else {
+                    CStr::from_ptr(name_ptr).to_string_lossy().into_owned()
+                };
 
-                let ident = CStr::from_ptr(ident_ptr).to_string_lossy().into_owned();
+                let ident = if ident_ptr.is_null() {
+                    String::new()
+                } else {
+                    CStr::from_ptr(ident_ptr).to_string_lossy().into_owned()
+                };
+
+                if name == "" {
+                    println!("Couldn't find a name for fx {}", index)
+                }
 
                 Some((name, ident))
             }
@@ -1444,6 +1546,7 @@ impl OscRoute for AllFxInfoRoute {
         let mut i = 0;
         while let Some((name, ident)) = enum_installed_fx(reaper, i) {
             let mut params = vec![];
+            let mut all_presumed_enum_values: Vec<PresumedEnumVariants> = vec![];
             unsafe {
                 let fx_index = reaper
                     .track_fx_add_by_name_add(
@@ -1464,14 +1567,6 @@ impl OscRoute for AllFxInfoRoute {
                     reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
                 );
                 for param_idx in 0..num_params {
-                    // params.push(collect_track_param_info(
-                    //     &TrackFXParamSelector {
-                    //         track_guid: get_track_guid(reaper, track),
-                    //         fx_idx: fx_index,
-                    //         param_idx,
-                    //     },
-                    //     reaper,
-                    // )?);
                     let param_name = reaper
                         .track_fx_get_param_name(
                             track,
@@ -1502,8 +1597,47 @@ impl OscRoute for AllFxInfoRoute {
                         }) => (Some(normal_step), small_step, large_step),
                         _ => (None, None, None),
                     };
+                    let mut presumed_enum_values = PresumedEnumVariants {
+                        param_idx,
+                        values: vec![],
+                    };
+                    // This might be an enum parameter
+                    if normal_step == Some(1.0)
+                        && param_ex.max_value < 30.0
+                        && param_ex.min_value == 0.0
+                    {
+                        for i in 0..param_ex.max_value as usize {
+                            reaper
+                                .track_fx_set_param_normalized(
+                                    track,
+                                    reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
+                                    param_idx,
+                                    reaper_medium::ReaperNormalizedFxParamValue::new(
+                                        i as f64 / param_ex.max_value,
+                                    ),
+                                )
+                                .unwrap();
+                            let formatted_value = reaper.track_fx_get_formatted_param_value(
+                                track,
+                                reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
+                                param_idx,
+                                1024, // Name length in bytes TODO: what size makes sense here?
+                            );
+                            if let Ok(formatted_value) = formatted_value {
+                                // if true {
+                                presumed_enum_values
+                                    .values
+                                    .push((i, reaper_string_lossy(formatted_value)));
+                                // .push((i, "foo".to_string()));
+                            }
+                        }
+                    }
+                    if !presumed_enum_values.values.is_empty() {
+                        all_presumed_enum_values.push(presumed_enum_values);
+                    };
                     params.push(ParamInfo {
-                        name: param_name.into_inner().to_string_lossy().to_string(), //TODO: fixme
+                        // name: param_name.into_inner().to_string_lossy().to_string(), //TODO: fixme
+                        name: reaper_string_lossy(param_name),
                         value: param_ex.current_value,
                         formatted_value: None,
                         min: param_ex.min_value,
@@ -1521,11 +1655,12 @@ impl OscRoute for AllFxInfoRoute {
                     enabled: false,
                     num_params,
                     params,
+                    presumed_enum_values: all_presumed_enum_values,
                 });
             }
             i += 1;
         }
-        unsafe { reaper.delete_track(track) };
+        //        unsafe { reaper.delete_track(track) };
         Ok(fx_infos)
     }
 }

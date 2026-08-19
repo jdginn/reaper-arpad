@@ -7,18 +7,34 @@ use std::time::Duration;
 
 const HOST_ADDR: &str = "0.0.0.0:9091";
 const DEVICE_ADDR: &str = "0.0.0.0:9090";
-const TIMEOUT_SECS: u64 = 5;
+const TIMEOUT_SECS: u64 = 10;
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct EnumValue {
+    index: usize,
+    name: String,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 struct FxParam {
     name: String,
     index: u32,
-    is_toggle: Option<bool>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    is_toggle: bool,
     min: f32,
     max: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
     step_size_normal: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     step_size_large: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     step_size_small: Option<f32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    presumed_enum_values: Vec<EnumValue>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -96,6 +112,15 @@ fn main() {
     let mut fx_list: Vec<FxInfo> = fx_data.into_values().collect();
     fx_list.sort_by(|a, b| a.fx_name.cmp(&b.fx_name));
 
+    // Normalize params: remove non-meaningful presumed enums
+    for fx in &mut fx_list {
+        for param in &mut fx.params {
+            if is_identity_numeric_enum(&param.presumed_enum_values) {
+                param.presumed_enum_values.clear();
+            }
+        }
+    }
+
     // Write to YAML file
     let yaml_output = serde_yaml::to_string(&fx_list).expect("Failed to serialize to YAML");
 
@@ -131,13 +156,27 @@ fn ensure_param_exists(fx_entry: &mut FxInfo, param_idx: u32) -> &mut FxParam {
             index: param_idx,
             min: 0.0,
             max: 1.0,
-            is_toggle: None,
+            is_toggle: false,
             step_size_normal: None,
             step_size_large: None,
             step_size_small: None,
+            presumed_enum_values: Vec::new(),
         });
         &mut fx_entry.params[new_index]
     }
+}
+
+fn is_identity_numeric_enum(values: &[EnumValue]) -> bool {
+    if values.is_empty() {
+        return true;
+    }
+
+    values.iter().all(|ev| {
+        match ev.name.parse::<f64>() {
+            Ok(n) => (n - ev.index as f64).abs() < 1e-9,
+            Err(_) => false, // non-numeric => real enum
+        }
+    })
 }
 
 fn process_message(
@@ -148,17 +187,20 @@ fn process_message(
     let segments: Vec<&str> = msg.addr.split('/').filter(|s| !s.is_empty()).collect();
 
     match segments.as_slice() {
-        ["fxinfo", fx_ident, "name"] => {
-            if let Some(OscType::String(name)) = msg.args.first() {
-                fx_data
-                    .entry(fx_ident.to_string())
-                    .or_insert_with(|| FxInfo {
-                        fx_name: name.clone(),
-                        params: vec![],
-                    })
-                    .fx_name = name.clone();
-            }
-        }
+        // ["fxinfo", fx_ident, "name"] => {
+        //     if let Some(OscType::String(name)) = msg.args.first() {
+        //         if name == "" {
+        //             println!("Warning: Received empty name for fx_ident: {}", fx_ident);
+        //         }
+        //         fx_data
+        //             .entry(fx_ident.to_string())
+        //             .or_insert_with(|| FxInfo {
+        //                 fx_name: name.clone(),
+        //                 params: vec![],
+        //             })
+        //             .fx_name = name.clone();
+        //     }
+        // }
         ["fxinfo", fx_ident, "param_count"] => {
             if let Some(OscType::Int(count)) = msg.args.first() {
                 param_counts.insert(fx_ident.to_string(), *count as u32);
@@ -167,10 +209,16 @@ fn process_message(
         ["fxinfo", fx_ident, "param", param_idx_str, "name"] => {
             if let Ok(param_idx) = param_idx_str.parse::<u32>() {
                 if let Some(OscType::String(param_name)) = msg.args.first() {
+                    if param_name == "" {
+                        println!(
+                            "Warning: Received empty parameter name for fx_ident: {}, param_idx: {}",
+                            fx_ident, param_idx
+                        );
+                    }
                     let fx_entry = fx_data
                         .entry(fx_ident.to_string())
                         .or_insert_with(|| FxInfo {
-                            fx_name: String::new(),
+                            fx_name: fx_ident.to_string(),
                             params: vec![],
                         });
 
@@ -185,12 +233,12 @@ fn process_message(
                     let fx_entry = fx_data
                         .entry(fx_ident.to_string())
                         .or_insert_with(|| FxInfo {
-                            fx_name: String::new(),
+                            fx_name: fx_ident.to_string(),
                             params: vec![],
                         });
 
                     let param = ensure_param_exists(fx_entry, param_idx);
-                    param.is_toggle = Some(*is_toggle);
+                    param.is_toggle = *is_toggle;
                 }
             }
         }
@@ -200,7 +248,7 @@ fn process_message(
                     let fx_entry = fx_data
                         .entry(fx_ident.to_string())
                         .or_insert_with(|| FxInfo {
-                            fx_name: String::new(),
+                            fx_name: fx_ident.to_string(),
                             params: vec![],
                         });
 
@@ -215,7 +263,7 @@ fn process_message(
                     let fx_entry = fx_data
                         .entry(fx_ident.to_string())
                         .or_insert_with(|| FxInfo {
-                            fx_name: String::new(),
+                            fx_name: fx_ident.to_string(),
                             params: vec![],
                         });
 
@@ -230,7 +278,7 @@ fn process_message(
                     let fx_entry = fx_data
                         .entry(fx_ident.to_string())
                         .or_insert_with(|| FxInfo {
-                            fx_name: String::new(),
+                            fx_name: fx_ident.to_string(),
                             params: vec![],
                         });
 
@@ -245,12 +293,12 @@ fn process_message(
                     let fx_entry = fx_data
                         .entry(fx_ident.to_string())
                         .or_insert_with(|| FxInfo {
-                            fx_name: String::new(),
+                            fx_name: fx_ident.to_string(),
                             params: vec![],
                         });
 
                     let param = ensure_param_exists(fx_entry, param_idx);
-                    param.step_size_large = Some(*step_size_small);
+                    param.step_size_small = Some(*step_size_small);
                 }
             }
         }
@@ -260,12 +308,33 @@ fn process_message(
                     let fx_entry = fx_data
                         .entry(fx_ident.to_string())
                         .or_insert_with(|| FxInfo {
-                            fx_name: String::new(),
+                            fx_name: fx_ident.to_string(),
                             params: vec![],
                         });
 
                     let param = ensure_param_exists(fx_entry, param_idx);
                     param.step_size_large = Some(*step_size_large);
+                }
+            }
+        }
+        ["fxinfo", fx_ident, "param", param_idx_str, "presumed_enum_variant"] => {
+            if let Ok(param_idx) = param_idx_str.parse::<u32>() {
+                if let Some(OscType::Float(index)) = msg.args.first() {
+                    if let Some(OscType::String(name)) = msg.args.get(1) {
+                        let fx_entry =
+                            fx_data
+                                .entry(fx_ident.to_string())
+                                .or_insert_with(|| FxInfo {
+                                    fx_name: fx_ident.to_string(),
+                                    params: vec![],
+                                });
+
+                        let param = ensure_param_exists(fx_entry, param_idx);
+                        param.presumed_enum_values.push(EnumValue {
+                            index: *index as usize,
+                            name: name.clone(),
+                        })
+                    }
                 }
             }
         }

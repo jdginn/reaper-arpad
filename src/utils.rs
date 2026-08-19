@@ -41,9 +41,10 @@ pub(crate) fn get_track_by_guid(reaper: &Reaper, guid: &str) -> Result<MediaTrac
         return Ok(master_track);
     }
     for i in 0..reaper.count_tracks(CurrentProject) {
-        let track = reaper.get_track(CurrentProject, i).unwrap();
-        if get_track_guid(reaper, track) == guid {
-            return Ok(track);
+        if let Some(track) = reaper.get_track(CurrentProject, i) {
+            if get_track_guid(reaper, track) == guid {
+                return Ok(track);
+            }
         }
     }
     Err(RouteError::GuidNotFound(guid.to_string()))

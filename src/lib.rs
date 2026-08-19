@@ -36,6 +36,11 @@ use fx_routes::*;
 mod polling;
 use polling::*;
 
+fn reaper_string_lossy(rs: reaper_medium::ReaperString) -> String {
+    let cstr = rs.into_inner(); // CString
+    cstr.to_string_lossy().into_owned() // replaces invalid UTF-8 with �
+}
+
 #[derive(Debug)]
 pub enum RouteError {
     GuidNotFound(String),
@@ -338,7 +343,7 @@ impl ControlSurface for ArpadSurface {
                 512,
             )
         } {
-            Ok(value) => Some(value.to_string()),
+            Ok(value) => Some(reaper_string_lossy(value)),
             Err(..) => None,
         };
         let step_size = unsafe {
@@ -416,7 +421,11 @@ impl ControlSurface for ArpadSurface {
                 },
                 &self.reaper,
             )
-            .unwrap();
+            .unwrap_or_else(|e| {
+                println!("fx_id: {}", fx_idx);
+                eprintln!("Error: {:?}", e);
+                panic!("Failed to collect data for TrackFXNameRoute");
+            });
             TrackFXNameRoute::build_packets(data, &self.reaper)
                 .into_iter()
                 .for_each(|packet| {
@@ -492,7 +501,6 @@ impl ControlSurface for ArpadSurface {
 fn start_sender_thread(dev_addr: SocketAddrV4, sock: UdpSocket, osc_receiver: Receiver<OscPacket>) {
     thread::spawn(move || {
         for msg in osc_receiver.iter() {
-            println!("Sending OSC message: {:?}", msg);
             if let Ok(buf) = encoder::encode(&msg) {
                 match sock.send_to(buf.as_slice(), dev_addr) {
                     Ok(_) => {}
