@@ -145,7 +145,8 @@ struct ArpadSurface {
     sock: UdpSocket,
     reaper: Reaper,
     poll_manager: PollManager,
-    known_guids: RefCell<HashSet<String>>,
+    known_track_guids: RefCell<HashSet<String>>,
+    known_fx_guids: RefCell<HashSet<String>>,
 }
 
 impl std::fmt::Debug for ArpadSurface {
@@ -206,7 +207,7 @@ impl ControlSurface for ArpadSurface {
                 }
             }
         }
-        let mut known_guids = self.known_guids.borrow_mut();
+        let mut known_guids = self.known_track_guids.borrow_mut();
         for guid in known_guids.difference(&temp_guids) {
             TrackDeleteRoute::build_packets(guid.clone(), &self.reaper)
                 .into_iter()
@@ -413,7 +414,23 @@ impl ControlSurface for ArpadSurface {
     }
     fn ext_set_fx_change(&self, args: reaper_medium::ExtSetFxChangeArgs) -> i32 {
         let fx_count = unsafe { self.reaper.track_fx_get_count(args.track) };
+        // Used to mark fx GUIDs  as deleted
+        let temp_guids = &mut HashSet::new();
         for fx_idx in 0..fx_count {
+            let data = TrackFXGuidRoute::collect_data(
+                &TrackFXSelector {
+                    track_guid: get_track_guid(&self.reaper, args.track),
+                    fx_idx,
+                },
+                &self.reaper,
+            )
+            .unwrap();
+            TrackFXGuidRoute::build_packets(data.clone(), &self.reaper)
+                .into_iter()
+                .for_each(|packet| {
+                    self.osc_sender.send(packet).unwrap();
+                });
+            temp_guids.insert(data.1.clone());
             let data = TrackFXNameRoute::collect_data(
                 &TrackFXSelector {
                     track_guid: get_track_guid(&self.reaper, args.track),
@@ -427,19 +444,6 @@ impl ControlSurface for ArpadSurface {
                 panic!("Failed to collect data for TrackFXNameRoute");
             });
             TrackFXNameRoute::build_packets(data, &self.reaper)
-                .into_iter()
-                .for_each(|packet| {
-                    self.osc_sender.send(packet).unwrap();
-                });
-            let data = TrackFXGuidRoute::collect_data(
-                &TrackFXSelector {
-                    track_guid: get_track_guid(&self.reaper, args.track),
-                    fx_idx,
-                },
-                &self.reaper,
-            )
-            .unwrap();
-            TrackFXGuidRoute::build_packets(data, &self.reaper)
                 .into_iter()
                 .for_each(|packet| {
                     self.osc_sender.send(packet).unwrap();
@@ -458,6 +462,16 @@ impl ControlSurface for ArpadSurface {
                     self.osc_sender.send(packet).unwrap();
                 });
         }
+        let mut known_guids = self.known_fx_guids.borrow_mut();
+        for guid in known_guids.difference(temp_guids) {
+            FxDeleteRoute::build_packets(guid.clone(), &self.reaper)
+                .into_iter()
+                .for_each(|packet| {
+                    self.osc_sender.send(packet).unwrap();
+                });
+        }
+        known_guids.clear();
+        known_guids.extend(temp_guids.iter().cloned());
         0
     }
     fn ext_set_fx_enabled(&self, args: reaper_medium::ExtSetFxEnabledArgs) -> i32 {
@@ -573,6 +587,7 @@ fn handle_packet(reaper: Reaper, packet: OscPacket, osc_sender: &Sender<OscPacke
             dispatch_route::<TrackFXParamMinRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXParamMaxRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXInfoRoute>(&segments, &msg, &reaper, osc_sender);
+            dispatch_route::<FxDeleteRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<AllFxInfoRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<AllTracksRoute>(&segments, &msg, &reaper, osc_sender);
         }
@@ -607,7 +622,8 @@ fn plugin_main(context: PluginContext) -> Result<(), Box<dyn Error>> {
         osc_sender,
         reaper: reaper.clone(),
         poll_manager,
-        known_guids: RefCell::new(HashSet::new()),
+        known_track_guids: RefCell::new(HashSet::new()),
+        known_fx_guids: RefCell::new(HashSet::new()),
     };
     arpad.run();
     match session.plugin_register_add_csurf_inst(Box::new(arpad)) {

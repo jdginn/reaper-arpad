@@ -4,7 +4,7 @@ use std::os::raw::c_char;
 use std::ptr;
 use std::time::SystemTime;
 
-use reaper_medium::ReaperString;
+use reaper_medium::{ProjectContext::CurrentProject, ReaperString};
 use rosc::{OscBundle, OscMessage, OscPacket, OscTime, OscType};
 
 use crate::{get_track_by_guid, get_track_guid, OscRoute, Reaper, ReceiverError, RouteError};
@@ -80,6 +80,53 @@ pub struct TrackFXParamData {
     pub fx_idx: u32,
     pub param_idx: u32,
     pub param_info: ParamInfo,
+}
+
+/// @osc-doc
+/// @readable
+/// @writeable
+/// OSC Address: /fx/{fx_guid}/delete
+/// - params:
+///   - fx_guid (uuid): unique identifier for the FX
+pub struct FxDeleteRoute;
+
+impl OscRoute for FxDeleteRoute {
+    type Data = String;
+    type Selector = String;
+
+    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
+        match segments {
+            ["fx", fx_guid, "delete"] => Some(fx_guid.to_string()),
+            _ => None,
+        }
+    }
+
+    fn build_packets(data: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+        vec![OscPacket::Message(OscMessage {
+            addr: format!("/fx/{}/delete", data).to_string(),
+            args: vec![],
+        })]
+    }
+
+    fn collect_data(selector: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        for track_idx in 0..reaper.count_tracks(CurrentProject) {
+            let track = reaper.get_track(CurrentProject, track_idx).unwrap();
+            unsafe {
+                for fx_idx in 0..reaper.track_fx_get_count(track) {
+                    let fx_guid = reaper
+                        .track_fx_get_fx_guid(
+                            track,
+                            reaper_medium::TrackFxLocation::NormalFxChain(fx_idx),
+                        )
+                        .unwrap();
+                    if fx_guid_to_string(fx_guid) == *selector {
+                        return Ok(selector.clone());
+                    }
+                }
+            }
+        }
+        Err(RouteError::GuidNotFound(selector.clone()))
+    }
 }
 
 /// @osc-doc
