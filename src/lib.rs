@@ -431,6 +431,19 @@ impl ControlSurface for ArpadSurface {
                 .for_each(|packet| {
                     self.osc_sender.send(packet).unwrap();
                 });
+            let data = TrackFXGuidRoute::collect_data(
+                &TrackFXSelector {
+                    track_guid: get_track_guid(&self.reaper, args.track),
+                    fx_idx,
+                },
+                &self.reaper,
+            )
+            .unwrap();
+            TrackFXGuidRoute::build_packets(data, &self.reaper)
+                .into_iter()
+                .for_each(|packet| {
+                    self.osc_sender.send(packet).unwrap();
+                });
             let data = TrackFXEnabledRoute::collect_data(
                 &TrackFXSelector {
                     track_guid: get_track_guid(&self.reaper, args.track),
