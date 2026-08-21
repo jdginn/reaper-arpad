@@ -8,6 +8,8 @@ struct OscDoc {
     osc_address: String,
     params: Vec<OscArgOrParam>,
     arguments: Vec<OscArgOrParam>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    readonly_arguments: Vec<OscArgOrParam>,
     access_tags: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     comments: Vec<String>,
@@ -28,7 +30,9 @@ const YAML_HEADER: &str = r#"
 #
 # Each entry defines an Open Sound Control (OSC) route and specifies the OSC address, parameters, arguments, access flags, and any additional comments.
 #
-# Generally, each OSC route accepts or transmits a single argument, although this is not strictly enforced.
+# Generally, each OSC route accepts a single argument on write, although this is not strictly enforced. Routes more frequently send multiple argumetns on read/query, especially in cases
+# where the additional argument(s) provide a helpful disambiguation for the route's context beyond what is encoded in the address itself. In these situtaions, the additional arguments
+# are typically not required to understand the main behavior of the route (and an implementor could likely safely ignore them), although they are useful enough to warrant their inclusion.
 #
 # Routes may also include parameters encoded within the address itself, denoted by `{}`-delimited placeholders. These parameters are defined in a `params` section.
 # Callers should replace these placeholders with appropriate values when constructing OSC messages.
@@ -51,7 +55,7 @@ const YAML_HEADER: &str = r#"
 #   Parameters are still required in the address when querying (whenever the route includes placeholders).
 #   NOTE: queryable implies readable.
 #
-# Some queryable-only routes do not respond with the same address, but instead respond on a different address. In such cases, the response(s) will be on existingroutes documented in this file.
+# Some queryable-only routes do not respond with the same address, but instead respond on a different address. In such cases, the response(s) will be on existing routes documented in this file.
 "#;
 
 /// Tool to extract OSC documentation from Rust source code and output as YAML.
@@ -67,8 +71,11 @@ const YAML_HEADER: &str = r#"
 /// - uuid: A string representing a UUID (universally unique identifier)
 /// - bool: boolean
 ///
-/// Practically, each route typically accepts or receives a single argument, although this is not strictly
-/// enforced.
+/// Practically, each route typically accepts a single argument, although this is not strictly
+/// enforced. Sometimes a route sends multiple arguments.
+///
+/// Arguments sent for @readable and @queryable but NOT handled by writeable are listed separately
+/// as -readonly_args.
 ///
 /// Incorrect argument types are ignored.
 ///
@@ -98,7 +105,7 @@ const YAML_HEADER: &str = r#"
 ///   Parameters are still required in the address when querying (whenever the route includes placeholders).
 ///   @queryable implies @readable.
 ///
-/// Routes no tags have no effect.
+/// Routes with no tags have no effect.
 ///
 /// Any additional comments preceding the `OSC Address:` line are collected as general comments and
 /// preserved in the output yaml file.
@@ -116,6 +123,8 @@ const YAML_HEADER: &str = r#"
 /// ///   - param_index (int): The index of the parameter on the FX.
 /// /// - args:
 /// ///   - value (float): The value of the parameter
+/// /// - readonly_args:
+/// ///   - fx_guid (uuid): The GUID of the fx.
 ///
 /// Example output (YAML):
 /// - osc_address: /track/{track_guid}/fx/{fx_index}/param/{param_index}/value
@@ -135,17 +144,22 @@ const YAML_HEADER: &str = r#"
 ///   - name: value
 ///     type: float
 ///     description: The value of the parameter
+///   readonly_args:
+///   - name: fx_guid
+///     type: uuid
+///     description: The GUID of the fx
 ///   access:
 ///   - readable
 ///   - writeable
 ///   - queryable
 ///
 /// TODO: Add a way to specify which routes a query-only route will respond on.
+
 fn parse_doc_block(input: &str) -> Vec<OscDoc> {
     let re = Regex::new(r"(?s)/// ?@osc-doc\n(.*?)(?:fn (\w+)[^\n]*\{)").unwrap();
     let osc_re = Regex::new(r"^.*///\s*OSC Address:\s*(.*)$").unwrap();
     let arg_re = Regex::new(r"^.*///\s*-\s*(\w+)\s*\((\w+)\):\s*(.*)$").unwrap();
-    let section_re = Regex::new(r"^.*///\s*-\s*(params|args):\s*$").unwrap();
+    let section_re = Regex::new(r"^.*///\s*-\s*(params|args|readonly_args):\s*$").unwrap();
 
     let mut docs = Vec::new();
 
@@ -156,6 +170,7 @@ fn parse_doc_block(input: &str) -> Vec<OscDoc> {
         let mut osc_address = None;
         let mut params = Vec::new();
         let mut arguments = Vec::new();
+        let mut readonly_arguments = Vec::new();
         let mut access_tags = Vec::new();
 
         let mut in_osc_section = false;
@@ -197,7 +212,8 @@ fn parse_doc_block(input: &str) -> Vec<OscDoc> {
                     match current_section.as_deref() {
                         Some("params") => params.push(entry),
                         Some("args") => arguments.push(entry),
-                        None => arguments.push(entry),
+                        Some("readonly_args") => readonly_arguments.push(entry),
+                        None => arguments.push(entry), // backward compatibility
                         _ => arguments.push(entry),
                     }
                 }
@@ -213,6 +229,7 @@ fn parse_doc_block(input: &str) -> Vec<OscDoc> {
             osc_address: osc_address.unwrap_or_default(),
             params,
             arguments,
+            readonly_arguments,
             access_tags,
             comments,
         });
@@ -220,6 +237,7 @@ fn parse_doc_block(input: &str) -> Vec<OscDoc> {
 
     docs
 }
+
 fn main() {
     let src_dir = "src/"; // Path to the source directory
 
@@ -558,6 +576,7 @@ fn old_style() {
                 r#type: "float".to_string(),
                 description: "First arg".to_string(),
             }],
+            readonly_arguments: vec![],
             access_tags: vec!["readable".to_string(), "writeable".to_string()],
             comments: vec!["Test comment".to_string()],
         };
@@ -578,6 +597,7 @@ fn old_style() {
             osc_address: "/test".to_string(),
             params: vec![],
             arguments: vec![],
+            readonly_arguments: vec![],
             access_tags: vec![],
             comments: vec![],
         };
@@ -586,4 +606,66 @@ fn old_style() {
         // Empty comments should not appear in YAML due to skip_serializing_if
         assert!(!yaml.contains("comments:"));
     }
+}
+
+#[test]
+fn test_with_params_args_and_readonly_args() {
+    let input = r#"
+/// @osc-doc
+/// @writeable
+/// @readable
+/// @queryable
+/// Sets the value of a track FX parameter.
+/// OSC Address: /track/{track_guid}/fx/{fx_index}/param/{param_index}/value
+/// - params:
+///   - track_guid (uuid): The GUID of the track.
+///   - fx_index (int): The index of the FX on the track.
+///   - param_index (int): The index of the parameter on the FX.
+/// - args:
+///   - value (float): The value of the parameter
+/// - readonly_args:
+///   - fx_guid (uuid): The GUID of the fx.
+fn set_fx_param() {
+"#;
+    let docs = parse_doc_block(input);
+    assert_eq!(docs.len(), 1);
+    assert_eq!(docs[0].params.len(), 3);
+    assert_eq!(docs[0].arguments.len(), 1);
+    assert_eq!(docs[0].readonly_arguments.len(), 1);
+    assert_eq!(docs[0].readonly_arguments[0].name, "fx_guid");
+    assert_eq!(docs[0].readonly_arguments[0].r#type, "uuid");
+}
+
+#[test]
+fn test_yaml_serialization_includes_readonly_args_when_present() {
+    let doc = OscDoc {
+        osc_address: "/test/address".to_string(),
+        params: vec![],
+        arguments: vec![],
+        readonly_arguments: vec![OscArgOrParam {
+            name: "fx_guid".to_string(),
+            r#type: "uuid".to_string(),
+            description: "The GUID of the fx".to_string(),
+        }],
+        access_tags: vec![],
+        comments: vec![],
+    };
+
+    let yaml = serde_yaml::to_string(&vec![doc]).unwrap();
+    assert!(yaml.contains("readonly_arguments:"));
+}
+
+#[test]
+fn test_empty_readonly_args_field_not_serialized() {
+    let doc = OscDoc {
+        osc_address: "/test".to_string(),
+        params: vec![],
+        arguments: vec![],
+        readonly_arguments: vec![],
+        access_tags: vec![],
+        comments: vec![],
+    };
+
+    let yaml = serde_yaml::to_string(&vec![doc]).unwrap();
+    assert!(!yaml.contains("readonly_arguments:"));
 }

@@ -36,6 +36,8 @@ use fx_routes::*;
 mod polling;
 use polling::*;
 
+use crate::utils::guid_to_string;
+
 fn reaper_string_lossy(rs: reaper_medium::ReaperString) -> String {
     let cstr = rs.into_inner(); // CString
     cstr.to_string_lossy().into_owned() // replaces invalid UTF-8 with �
@@ -485,6 +487,15 @@ impl ControlSurface for ArpadSurface {
                 }
             },
         };
+        let fx_guid = unsafe {
+            self.reaper
+                .track_fx_get_fx_guid(
+                    args.track,
+                    reaper_medium::TrackFxLocation::NormalFxChain(fx_idx),
+                )
+                .unwrap()
+        };
+
         TrackFXEnabledRoute::build_packets(
             (
                 TrackFXSelector {
@@ -492,6 +503,7 @@ impl ControlSurface for ArpadSurface {
                     fx_idx,
                 },
                 args.is_enabled,
+                guid_to_string(fx_guid),
             ),
             &self.reaper,
         )
