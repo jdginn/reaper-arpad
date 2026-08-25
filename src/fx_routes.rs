@@ -197,8 +197,6 @@ impl OscRoute for TrackFXNameRoute {
 ///   - fx_idx (int): index of the FX on the track
 /// - args:
 ///   - guid (uuid): unique identifier for the FX
-/// - readonly_args:
-///   - guid (uuid): unique identifier for the FX
 pub struct TrackFXGuidRoute;
 
 impl OscRoute for TrackFXGuidRoute {
