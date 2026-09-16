@@ -331,13 +331,13 @@ impl ControlSurface for ArpadSurface {
                 )
                 .unwrap_or_default()
         };
-        let value_normalized = unsafe {
-            self.reaper.track_fx_get_param_normalized(
-                args.track,
-                reaper_medium::TrackFxLocation::NormalFxChain(args.fx_index),
-                args.param_index,
-            )
-        };
+        // let value_normalized = unsafe {
+        //     self.reaper.track_fx_get_param_normalized(
+        //         args.track,
+        //         reaper_medium::TrackFxLocation::NormalFxChain(args.fx_index),
+        //         args.param_index,
+        //     )
+        // };
         let formatted_value = match unsafe {
             self.reaper.track_fx_get_formatted_param_value(
                 args.track,
@@ -385,33 +385,39 @@ impl ControlSurface for ArpadSurface {
             Ok(value) => Some(value.to_string()),
             Err(..) => None,
         };
-        TrackFXParamValueNormalizedRoute::build_packets(
-            TrackFXParamData {
-                track_guid: get_track_guid(&self.reaper, args.track),
-                fx_idx: args.fx_index,
-                param_idx: args.param_index,
-                param_info: ParamInfo {
-                    fx_name: fx_name.into_string(),
-                    name: param_name.into_string(),
-                    value: args.param_value.get(),
-                    value_normalized: value_normalized.get(),
-                    formatted_value,
-                    named_config_value,
-                    toggle: is_toggle,
-                    normal_step,
-                    large_step,
-                    small_step,
-                    min: ex_result.min_value,
-                    max: ex_result.max_value,
-                    mid: ex_result.mid_value,
-                },
+        // TODO: there is too much stuff in this struct
+        let param_data = TrackFXParamData {
+            track_guid: get_track_guid(&self.reaper, args.track),
+            fx_idx: args.fx_index,
+            param_idx: args.param_index,
+            param_info: ParamInfo {
+                fx_name: fx_name.into_string(),
+                name: param_name.into_string(),
+                value: ex_result.current_value,
+                value_normalized: args.param_value.get(),
+                formatted_value,
+                named_config_value,
+                toggle: is_toggle,
+                toggle_true_val: None,
+                toggle_false_val: None,
+                normal_step,
+                large_step,
+                small_step,
+                min: ex_result.min_value,
+                max: ex_result.max_value,
+                mid: ex_result.mid_value,
             },
-            &self.reaper,
-        )
-        .into_iter()
-        .for_each(|packet| {
-            self.osc_sender.send(packet).unwrap();
-        });
+        };
+        TrackFXParamValueNormalizedRoute::build_packets(param_data.clone(), &self.reaper)
+            .into_iter()
+            .for_each(|packet| {
+                self.osc_sender.send(packet).unwrap();
+            });
+        TrackFXParamFormattedValueRoute::build_packets(param_data, &self.reaper)
+            .into_iter()
+            .for_each(|packet| {
+                self.osc_sender.send(packet).unwrap();
+            });
         0 // TODO: is this correct?
     }
     fn ext_set_fx_change(&self, args: reaper_medium::ExtSetFxChangeArgs) -> i32 {
@@ -540,6 +546,7 @@ impl ControlSurface for ArpadSurface {
 fn start_sender_thread(dev_addr: SocketAddrV4, sock: UdpSocket, osc_receiver: Receiver<OscPacket>) {
     thread::spawn(move || {
         for msg in osc_receiver.iter() {
+            println!("OSC send: {:?}", msg);
             if let Ok(buf) = encoder::encode(&msg) {
                 match sock.send_to(buf.as_slice(), dev_addr) {
                     Ok(_) => {}

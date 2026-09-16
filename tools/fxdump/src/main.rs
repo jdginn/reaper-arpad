@@ -25,6 +25,10 @@ struct FxParam {
     index: u32,
     #[serde(default, skip_serializing_if = "is_false")]
     is_toggle: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    toggle_true_variant: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    toggle_false_variant: Option<String>,
     min: f32,
     max: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -157,6 +161,8 @@ fn ensure_param_exists(fx_entry: &mut FxInfo, param_idx: u32) -> &mut FxParam {
             min: 0.0,
             max: 1.0,
             is_toggle: false,
+            toggle_true_variant: None,
+            toggle_false_variant: None,
             step_size_normal: None,
             step_size_large: None,
             step_size_small: None,
@@ -314,6 +320,36 @@ fn process_message(
 
                     let param = ensure_param_exists(fx_entry, param_idx);
                     param.step_size_large = Some(*step_size_large);
+                }
+            }
+        }
+        ["fxinfo", fx_ident, "param", param_idx_str, "toggle_variants"] => {
+            if let Ok(param_idx) = param_idx_str.parse::<u32>() {
+                if let Some(OscType::String(true_variant)) = msg.args.first() {
+                    let fx_entry = fx_data
+                        .entry(fx_ident.to_string())
+                        .or_insert_with(|| FxInfo {
+                            fx_name: fx_ident.to_string(),
+                            params: vec![],
+                        });
+
+                    let param = ensure_param_exists(fx_entry, param_idx);
+                    if !true_variant.is_empty() {
+                        param.toggle_true_variant = Some(true_variant.clone());
+                    }
+                }
+                if let Some(OscType::String(false_variant)) = msg.args.last() {
+                    let fx_entry = fx_data
+                        .entry(fx_ident.to_string())
+                        .or_insert_with(|| FxInfo {
+                            fx_name: fx_ident.to_string(),
+                            params: vec![],
+                        });
+
+                    let param = ensure_param_exists(fx_entry, param_idx);
+                    if !false_variant.is_empty() {
+                        param.toggle_false_variant = Some(false_variant.clone());
+                    }
                 }
             }
         }

@@ -42,6 +42,8 @@ pub struct ParamInfo {
     pub max: f64,
     pub mid: f64,
     pub toggle: bool,
+    pub toggle_true_val: Option<String>,
+    pub toggle_false_val: Option<String>,
     pub normal_step: Option<f64>,
     pub small_step: Option<f64>,
     pub large_step: Option<f64>,
@@ -663,7 +665,7 @@ impl OscRoute for TrackFXParamValueRoute {
                         "/track/{}/fx/{}/param/{}/value",
                         args.track_guid, args.fx_idx, args.param_idx
                     ),
-                    args: vec![OscType::Float(args.param_info.value_normalized as f32)],
+                    args: vec![OscType::Float(args.param_info.value as f32)],
                 }),
                 // OscPacket::Message(OscMessage {
                 //     addr: format!(
@@ -1302,6 +1304,43 @@ impl OscRoute for FxInfoParamToggleRoute {
 /// @osc-doc
 /// @readable
 /// @queryable
+/// OSC Address: /fxinfo/{ident}/param/{param_idx}/toggle_variants
+/// - params:
+///  - ident (string): unique identifier for the FX
+///  - param_idx (int): index of the parameter
+/// - args:
+///  - true (string): name of the true variant
+///  - false (string): name of the false variant
+pub struct FxInfoParamToggleVariantsRoute;
+
+impl OscRoute for FxInfoParamToggleVariantsRoute {
+    type Data = (String, u32, String, String); // (ident, param_idx, true_variant, false_variant)
+    type Selector = (String, u32); // (ident, param_idx)
+
+    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
+        match segments {
+            ["fxinfo", ident, "param", param_idx, "toggle_variants"] => {
+                Some((ident.to_string(), param_idx.parse().ok()?))
+            }
+            _ => None,
+        }
+    }
+
+    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
+        vec![OscPacket::Message(OscMessage {
+            addr: format!("/fxinfo/{}/param/{}/toggle_variants", args.0, args.1).to_string(),
+            args: vec![OscType::String(args.2), OscType::String(args.3)],
+        })]
+    }
+
+    fn collect_data(_params: &Self::Selector, _reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        Ok((String::new(), 0, String::new(), String::new()))
+    }
+}
+
+/// @osc-doc
+/// @readable
+/// @queryable
 /// OSC Address: /fxinfo/{ident}/param/{param_idx}/normal_step
 /// - params:
 ///   - ident (string): unique identifier for the FX
@@ -1536,6 +1575,15 @@ impl OscRoute for AllFxInfoRoute {
                         (fx_info.name.clone(), param_idx as u32, param.toggle),
                         _reaper,
                     ));
+                    msg_content.extend(FxInfoParamToggleVariantsRoute::build_packets(
+                        (
+                            fx_info.name.clone(),
+                            param_idx as u32,
+                            param.toggle_true_val.clone().unwrap_or_default(),
+                            param.toggle_false_val.clone().unwrap_or_default(),
+                        ),
+                        _reaper,
+                    ));
                     if let Some(normal_step) = param.normal_step {
                         msg_content.extend(FxInfoParamNormalStepRoute::build_packets(
                             (fx_info.name.clone(), param_idx as u32, normal_step),
@@ -1670,6 +1718,48 @@ impl OscRoute for AllFxInfoRoute {
                         param_step_size,
                         Some(reaper_medium::GetParameterStepSizesResult::Toggle)
                     );
+                    let (toggle_true_val, toggle_false_val) = if toggle {
+                        let successful = reaper.low().TrackFX_SetParam(
+                            track.as_ptr(),
+                            reaper_medium::TrackFxLocation::NormalFxChain(fx_index).to_raw(),
+                            param_idx as i32,
+                            0.0,
+                        );
+                        if !successful {
+                            panic!("Failed to set param {} to {} for fx {}", param_idx, i, name);
+                        }
+                        let formatted_value_false = reaper.track_fx_get_formatted_param_value(
+                            track,
+                            reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
+                            param_idx,
+                            1024, // Name length in bytes TODO: what size makes sense here?
+                        );
+                        let successful = reaper.low().TrackFX_SetParam(
+                            track.as_ptr(),
+                            reaper_medium::TrackFxLocation::NormalFxChain(fx_index).to_raw(),
+                            param_idx as i32,
+                            1.0,
+                        );
+                        if !successful {
+                            panic!("Failed to set param {} to {} for fx {}", param_idx, i, name);
+                        }
+                        let formatted_value_true = reaper.track_fx_get_formatted_param_value(
+                            track,
+                            reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
+                            param_idx,
+                            1024, // Name length in bytes TODO: what size makes sense here?
+                        );
+                        println!(
+                            "True variant: {:?} False variant: {:?}",
+                            formatted_value_true, formatted_value_false
+                        );
+                        (
+                            formatted_value_true.ok().map(|s| reaper_string_lossy(s)),
+                            formatted_value_false.ok().map(|s| reaper_string_lossy(s)),
+                        )
+                    } else {
+                        (None, None)
+                    };
                     let (normal_step, small_step, large_step) = match param_step_size {
                         Some(reaper_medium::GetParameterStepSizesResult::Normal {
                             normal_step,
@@ -1683,27 +1773,55 @@ impl OscRoute for AllFxInfoRoute {
                         values: vec![],
                     };
                     // This might be an enum parameter
-                    if normal_step == Some(1.0)
+                    // if normal_step == Some(1.0)
+                    //     && param_ex.max_value < 30.0
+                    //     && param_ex.min_value == 0.0
+                    // {
+                    if normal_step.is_some()
+                        && normal_step.unwrap() > 0.01
                         && param_ex.max_value < 30.0
                         && param_ex.min_value == 0.0
                     {
-                        for i in 0..param_ex.max_value as usize {
-                            reaper
-                                .track_fx_set_param_normalized(
-                                    track,
-                                    reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
-                                    param_idx,
-                                    reaper_medium::ReaperNormalizedFxParamValue::new(
-                                        i as f64 / param_ex.max_value,
-                                    ),
-                                )
-                                .unwrap();
+                        println!(
+                            "Presumed enum param min: {}, max: {}",
+                            param_ex.min_value, param_ex.max_value
+                        );
+                        for i in 0..((param_ex.max_value / (normal_step.unwrap())) as usize + 1) {
+                            println!("Setting param {} to {}", param_idx, i);
+                            // We need to set parameter by raw value because sometimes our
+                            // normalized value won't actually be correct bc of math.
+                            //
+                            // reaper-rs does not expose non-normalized set, which it turns out we
+                            // really do need, so we roll our own here.
+                            let successful = reaper.low().TrackFX_SetParam(
+                                track.as_ptr(),
+                                reaper_medium::TrackFxLocation::NormalFxChain(fx_index).to_raw(),
+                                param_idx as i32,
+                                i as f64 * normal_step.unwrap() as f64,
+                            );
+                            if !successful {
+                                panic!(
+                                    "Failed to set param {} to {} for fx {}",
+                                    param_idx, i, name
+                                );
+                            }
+                            // reaper
+                            //     .track_fx_set_param_normalized(
+                            //         track,
+                            //         reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
+                            //         param_idx,
+                            //         reaper_medium::ReaperNormalizedFxParamValue::new(
+                            //             i as f64 / param_ex.max_value,
+                            //         ),
+                            //     )
+                            //     .unwrap();
                             let formatted_value = reaper.track_fx_get_formatted_param_value(
                                 track,
                                 reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
                                 param_idx,
                                 1024, // Name length in bytes TODO: what size makes sense here?
                             );
+                            println!("Formatted value: {:?}", formatted_value);
                             if let Ok(formatted_value) = formatted_value {
                                 // if true {
                                 presumed_enum_values
@@ -1712,6 +1830,10 @@ impl OscRoute for AllFxInfoRoute {
                                 // .push((i, "foo".to_string()));
                             }
                         }
+                        println!(
+                            "Presumed enum values for param {}: {:?}",
+                            param_idx, presumed_enum_values.values
+                        );
                     }
                     if !presumed_enum_values.values.is_empty() {
                         all_presumed_enum_values.push(presumed_enum_values);
@@ -1727,6 +1849,8 @@ impl OscRoute for AllFxInfoRoute {
                         small_step,
                         large_step,
                         toggle,
+                        toggle_true_val,
+                        toggle_false_val,
                         ..Default::default()
                     });
                 }

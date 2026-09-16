@@ -299,6 +299,68 @@ impl OscRoute for TrackSelectedRoute {
 /// @readable
 /// @writeable
 /// @queryable
+/// OSC Address: /master/volume
+/// - args:
+///  - volume (float): volume of the master track, normalized to 0 to 1.0
+pub struct MasterVolumeRoute;
+
+impl OscRoute for MasterVolumeRoute {
+    type Data = reaper_medium::SetSurfaceVolumeArgs;
+    type Selector = ();
+
+    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
+        match segments {
+            ["master", "volume"] => Some(()),
+            _ => None,
+        }
+    }
+
+    fn receive(_: Self::Selector, msg: &OscMessage, reaper: &Reaper) -> Result<(), ReceiverError> {
+        let master_track = reaper.get_master_track(reaper_medium::ProjectContext::CurrentProject);
+        let volume_raw = msg.args[0].clone().float().ok_or_else(|| {
+            ReceiverError::BadValue("Invalid volume value, expected a float".to_string())
+        })?;
+        let slider_value = reaper_medium::VolumeSliderValue::new(
+            volume_raw as f64 * reaper_medium::VolumeSliderValue::TWELVE_DB.get(),
+        );
+        let volume_db = reaper.slider2db(slider_value);
+        let volume_linear = volume_db.to_linear_volume_value();
+        unsafe {
+            reaper.csurf_on_volume_change_ex(
+                master_track,
+                reaper_medium::ValueChange::Absolute(volume_linear),
+                reaper_medium::GangBehavior::DenyGang,
+            );
+            Ok(())
+        }
+    }
+
+    fn build_packets(args: Self::Data, reaper: &Reaper) -> Vec<OscPacket> {
+        let vol_db = args.volume.to_db_ex(reaper_medium::Db::MINUS_150_DB);
+        let vol_lin = reaper.db2slider(vol_db);
+        let vol_norm = vol_lin.get() / reaper_medium::VolumeSliderValue::TWELVE_DB.get();
+        vec![OscPacket::Message(OscMessage {
+            addr: "/master/volume".to_string(),
+            args: vec![OscType::Float(vol_norm as f32)],
+        })]
+    }
+
+    fn collect_data(_: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
+        let master_track = reaper.get_master_track(reaper_medium::ProjectContext::CurrentProject);
+        unsafe {
+            let volume = reaper.get_media_track_info_value(master_track, TrackAttributeKey::Vol);
+            Ok(reaper_medium::SetSurfaceVolumeArgs {
+                track: master_track,
+                volume: reaper_medium::ReaperVolumeValue::new_panic(volume),
+            })
+        }
+    }
+}
+
+/// @osc-doc
+/// @readable
+/// @writeable
+/// @queryable
 /// OSC Address: /track/{track_guid}/volume
 /// - params:
 ///   - track_guid (uuid): unique identifier for the track
