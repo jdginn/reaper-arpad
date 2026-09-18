@@ -593,10 +593,10 @@
     type: int
     description: index of the parameter
   arguments:
-  - name: 'true'
+  - name: true_name
     type: string
     description: name of the true variant
-  - name: 'false'
+  - name: false_name
     type: string
     description: name of the false variant
   access_tags:

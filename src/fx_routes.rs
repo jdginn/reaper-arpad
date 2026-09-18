@@ -1181,8 +1181,8 @@ impl OscRoute for FxInfoParamToggleRoute {
 ///  - ident (string): unique identifier for the FX
 ///  - param_idx (int): index of the parameter
 /// - args:
-///  - true (string): name of the true variant
-///  - false (string): name of the false variant
+///  - true_name (string): name of the true variant
+///  - false_name (string): name of the false variant
 pub struct FxInfoParamToggleVariantsRoute;
 
 impl OscRoute for FxInfoParamToggleVariantsRoute {
