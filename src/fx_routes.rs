@@ -457,13 +457,13 @@ impl OscRoute for TrackFXParamNameRoute {
 /// @readable
 /// @writeable
 /// @queryable
-/// OSC Address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/value_normalized
+/// OSC Address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/value
 /// - params:
 ///   - track_guid (uuid): unique identifier for the track
 ///   - fx_idx (int): index of the FX on the track
 ///   - param_idx (int): index of the parameter
 /// - args:
-///   - value_normalized (float): normalized value of the parameter
+///   - value(float): NORMALIZED value of the parameter
 ///   - formatted (string): formatted value of the parameter. No-op on write.
 pub struct TrackFXParamValueRoute;
 

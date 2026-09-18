@@ -379,7 +379,7 @@
   access_tags:
   - readable
   - queryable
-- osc_address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/value_normalized
+- osc_address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/value
   params:
   - name: track_guid
     type: uuid
@@ -391,9 +391,9 @@
     type: int
     description: index of the parameter
   arguments:
-  - name: value_normalized
+  - name: value
     type: float
-    description: normalized value of the parameter
+    description: NORMALIZED value of the parameter
   - name: formatted
     type: string
     description: formatted value of the parameter. No-op on write.
