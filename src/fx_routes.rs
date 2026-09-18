@@ -464,9 +464,10 @@ impl OscRoute for TrackFXParamNameRoute {
 ///   - param_idx (int): index of the parameter
 /// - args:
 ///   - value_normalized (float): normalized value of the parameter
-pub struct TrackFXParamValueNormalizedRoute;
+///   - formatted (string): formatted value of the parameter. No-op on write.
+pub struct TrackFXParamValueRoute;
 
-impl OscRoute for TrackFXParamValueNormalizedRoute {
+impl OscRoute for TrackFXParamValueRoute {
     type Data = TrackFXParamData;
     type Selector = TrackFXParamSelector;
 
@@ -509,7 +510,10 @@ impl OscRoute for TrackFXParamValueNormalizedRoute {
                 "/track/{}/fx/{}/param/{}/value_normalized",
                 data.track_guid, data.fx_idx, data.param_idx
             ),
-            args: vec![OscType::Float(data.param_info.value_normalized as f32)],
+            args: vec![
+                OscType::Float(data.param_info.value_normalized as f32),
+                OscType::String(data.param_info.formatted_value.clone().unwrap_or_default()),
+            ],
         })]
     }
 
@@ -614,129 +618,6 @@ impl OscRoute for TrackFXParamStepSizesRoute {
                 OscType::Float(args.param_info.small_step.unwrap_or_default() as f32),
                 OscType::Float(args.param_info.large_step.unwrap_or_default() as f32),
             ],
-        })]
-    }
-
-    fn collect_data(params: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
-        collect_track_param_info(params, reaper).unwrap();
-        Ok(TrackFXParamData {
-            track_guid: params.track_guid.clone(),
-            fx_idx: params.fx_idx,
-            param_idx: params.param_idx,
-            param_info: collect_track_param_info(params, reaper)?,
-        })
-    }
-}
-
-/// @osc-doc
-/// @readable
-/// @queryable
-/// OSC Address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/value
-/// - params:
-///   - track_guid (uuid): unique identifier for the track
-///   - fx_idx (int): index of the FX on the track
-///   - param_idx (int): index of the parameter
-/// - args:
-///   - value (float): value of the parameter
-pub struct TrackFXParamValueRoute;
-impl OscRoute for TrackFXParamValueRoute {
-    type Data = TrackFXParamData;
-    type Selector = TrackFXParamSelector;
-
-    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
-        match segments {
-            ["track", track_guid, "fx", fx_idx, "param", param_idx, "value"] => {
-                Some(TrackFXParamSelector {
-                    track_guid: track_guid.to_string(),
-                    fx_idx: fx_idx.parse().ok()?,
-                    param_idx: param_idx.parse().ok()?,
-                })
-            }
-            _ => None,
-        }
-    }
-
-    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
-        vec![OscPacket::Bundle(OscBundle {
-            timetag: OscTime::try_from(SystemTime::now()).unwrap(),
-            content: vec![
-                OscPacket::Message(OscMessage {
-                    addr: format!(
-                        "/track/{}/fx/{}/param/{}/value",
-                        args.track_guid, args.fx_idx, args.param_idx
-                    ),
-                    args: vec![OscType::Float(args.param_info.value as f32)],
-                }),
-                // OscPacket::Message(OscMessage {
-                //     addr: format!(
-                //         "/track/{}/fx/{}/param/{}/value_nomalized",
-                //         args.track_guid, args.fx_idx, args.param_idx
-                //     ),
-                //     args: vec![OscType::Float(args.param_info.value_normalized as f32)],
-                // }),
-                //
-                // TODO: probably use the existing build_packets for TrackFXParamFormattedValueRoute here instead of duplicating the code.
-                OscPacket::Message(OscMessage {
-                    addr: format!(
-                        "/track/{}/fx/{}/param/{}/formatted_value",
-                        args.track_guid, args.fx_idx, args.param_idx
-                    ),
-                    args: vec![OscType::String(
-                        args.param_info.formatted_value.clone().unwrap_or_default(),
-                    )],
-                }),
-            ],
-        })]
-    }
-
-    fn collect_data(params: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
-        collect_track_param_info(params, reaper).unwrap();
-        Ok(TrackFXParamData {
-            track_guid: params.track_guid.clone(),
-            fx_idx: params.fx_idx,
-            param_idx: params.param_idx,
-            param_info: collect_track_param_info(params, reaper)?,
-        })
-    }
-}
-
-/// @osc-doc
-/// @readable
-/// @queryable
-/// OSC Address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/formatted_value
-/// - params:
-///  - track_guid (uuid): unique identifier for the track
-///  - fx_idx (int): index of the FX on the track
-///  - param_idx (int): index of the parameter
-/// - args:
-///   - formatted_value (string): formatted value of the parameter
-pub struct TrackFXParamFormattedValueRoute;
-impl OscRoute for TrackFXParamFormattedValueRoute {
-    type Data = TrackFXParamData;
-    type Selector = TrackFXParamSelector;
-
-    fn extract_selector(segments: &[&str]) -> Option<Self::Selector> {
-        match segments {
-            ["track", track_guid, "fx", fx_idx, "param", param_idx, "formatted_value"] => {
-                Some(TrackFXParamSelector {
-                    track_guid: track_guid.to_string(),
-                    fx_idx: fx_idx.parse().ok()?,
-                    param_idx: param_idx.parse().ok()?,
-                })
-            }
-            _ => None,
-        }
-    }
-
-    fn build_packets(args: Self::Data, _reaper: &Reaper) -> Vec<OscPacket> {
-        vec![OscPacket::Message(OscMessage {
-            addr: format!(
-                "/track/{}/fx/{}/param/{}/formatted_value",
-                args.track_guid, args.fx_idx, args.param_idx
-            ),
-            args: vec![OscType::String(
-                args.param_info.formatted_value.clone().unwrap_or_default(),
-            )],
         })]
     }
 
@@ -947,15 +828,6 @@ impl OscRoute for TrackFXInfoRoute {
                 _reaper,
             ));
             packets.extend(TrackFXParamValueRoute::build_packets(
-                TrackFXParamData {
-                    track_guid: args.track_guid.clone(),
-                    fx_idx: args.fx_idx,
-                    param_idx: param_idx as u32,
-                    param_info: fx_param.clone(),
-                },
-                _reaper,
-            ));
-            packets.extend(TrackFXParamFormattedValueRoute::build_packets(
                 TrackFXParamData {
                     track_guid: args.track_guid.clone(),
                     fx_idx: args.fx_idx,

@@ -93,6 +93,16 @@
   - readable
   - writeable
   - queryable
+- osc_address: /master/volume
+  params: []
+  arguments:
+  - name: volume
+    type: float
+    description: volume of the master track, normalized to 0 to 1.0
+  access_tags:
+  - readable
+  - writeable
+  - queryable
 - osc_address: /track/{track_guid}/volume
   params:
   - name: track_guid
@@ -295,10 +305,6 @@
   - name: guid
     type: uuid
     description: unique identifier for the FX
-  readonly_arguments:
-  - name: guid
-    type: uuid
-    description: unique identifier for the FX
   access_tags:
   - readable
   - queryable
@@ -388,6 +394,9 @@
   - name: value_normalized
     type: float
     description: normalized value of the parameter
+  - name: formatted
+    type: string
+    description: formatted value of the parameter. No-op on write.
   access_tags:
   - readable
   - writeable
@@ -431,42 +440,6 @@
   - name: large_step
     type: float
     description: large step size of the parameter
-  access_tags:
-  - readable
-  - queryable
-- osc_address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/value
-  params:
-  - name: track_guid
-    type: uuid
-    description: unique identifier for the track
-  - name: fx_idx
-    type: int
-    description: index of the FX on the track
-  - name: param_idx
-    type: int
-    description: index of the parameter
-  arguments:
-  - name: value
-    type: float
-    description: value of the parameter
-  access_tags:
-  - readable
-  - queryable
-- osc_address: /track/{track_guid}/fx/{fx_idx}/param/{param_idx}/formatted_value
-  params:
-  - name: track_guid
-    type: uuid
-    description: unique identifier for the track
-  - name: fx_idx
-    type: int
-    description: index of the FX on the track
-  - name: param_idx
-    type: int
-    description: index of the parameter
-  arguments:
-  - name: formatted_value
-    type: string
-    description: formatted value of the parameter
   access_tags:
   - readable
   - queryable
@@ -608,6 +581,24 @@
   - name: toggle
     type: bool
     description: is this param toggleable?
+  access_tags:
+  - readable
+  - queryable
+- osc_address: /fxinfo/{ident}/param/{param_idx}/toggle_variants
+  params:
+  - name: ident
+    type: string
+    description: unique identifier for the FX
+  - name: param_idx
+    type: int
+    description: index of the parameter
+  arguments:
+  - name: 'true'
+    type: string
+    description: name of the true variant
+  - name: 'false'
+    type: string
+    description: name of the false variant
   access_tags:
   - readable
   - queryable

@@ -408,12 +408,7 @@ impl ControlSurface for ArpadSurface {
                 mid: ex_result.mid_value,
             },
         };
-        TrackFXParamValueNormalizedRoute::build_packets(param_data.clone(), &self.reaper)
-            .into_iter()
-            .for_each(|packet| {
-                self.osc_sender.send(packet).unwrap();
-            });
-        TrackFXParamFormattedValueRoute::build_packets(param_data, &self.reaper)
+        TrackFXParamValueRoute::build_packets(param_data, &self.reaper)
             .into_iter()
             .for_each(|packet| {
                 self.osc_sender.send(packet).unwrap();
@@ -600,9 +595,7 @@ fn handle_packet(reaper: Reaper, packet: OscPacket, osc_sender: &Sender<OscPacke
             dispatch_route::<TrackFXEnabledRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXParamCountRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXParamNameRoute>(&segments, &msg, &reaper, osc_sender);
-            dispatch_route::<TrackFXParamValueNormalizedRoute>(
-                &segments, &msg, &reaper, osc_sender,
-            );
+            dispatch_route::<TrackFXParamValueRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXParamMinRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXParamMaxRoute>(&segments, &msg, &reaper, osc_sender);
             dispatch_route::<TrackFXInfoRoute>(&segments, &msg, &reaper, osc_sender);
