@@ -1415,40 +1415,37 @@ impl OscRoute for AllFxInfoRoute {
         fx_infos
             .iter()
             .flat_map(|fx_info| {
-                let mut messages = vec![];
-                let guid = fx_guid_to_string(fx_info.guid);
-                let mut msg_content = vec![];
-                msg_content.extend(FxInfoNameRoute::build_packets(
+                let mut packets = Vec::new();
+                let mut content = FxInfoNameRoute::build_packets(
                     (fx_info.name.clone(), fx_info.name.clone()),
                     _reaper,
-                ));
-                msg_content.extend(FxInfoParamCountRoute::build_packets(
+                );
+                content.extend(FxInfoParamCountRoute::build_packets(
                     (fx_info.name.clone(), fx_info.num_params),
                     _reaper,
                 ));
-                messages.push(OscPacket::Bundle(OscBundle {
+                packets.push(OscPacket::Bundle(OscBundle {
                     timetag: OscTime::try_from(SystemTime::now()).unwrap(),
-                    content: msg_content,
+                    content,
                 }));
-                for (param_idx, param) in fx_info.params.clone().into_iter().enumerate() {
-                    let mut msg_content = vec![];
-                    msg_content.extend(FxInfoParamNameRoute::build_packets(
+                for (param_idx, param) in fx_info.params.iter().enumerate() {
+                    let mut content = FxInfoParamNameRoute::build_packets(
                         (fx_info.name.clone(), param_idx as u32, param.name.clone()),
                         _reaper,
-                    ));
-                    msg_content.extend(FxInfoParamMinRoute::build_packets(
+                    );
+                    content.extend(FxInfoParamMinRoute::build_packets(
                         (fx_info.name.clone(), param_idx as u32, param.min),
                         _reaper,
                     ));
-                    msg_content.extend(FxInfoParamMaxRoute::build_packets(
+                    content.extend(FxInfoParamMaxRoute::build_packets(
                         (fx_info.name.clone(), param_idx as u32, param.max),
                         _reaper,
                     ));
-                    msg_content.extend(FxInfoParamToggleRoute::build_packets(
+                    content.extend(FxInfoParamToggleRoute::build_packets(
                         (fx_info.name.clone(), param_idx as u32, param.toggle),
                         _reaper,
                     ));
-                    msg_content.extend(FxInfoParamToggleVariantsRoute::build_packets(
+                    content.extend(FxInfoParamToggleVariantsRoute::build_packets(
                         (
                             fx_info.name.clone(),
                             param_idx as u32,
@@ -1458,34 +1455,34 @@ impl OscRoute for AllFxInfoRoute {
                         _reaper,
                     ));
                     if let Some(normal_step) = param.normal_step {
-                        msg_content.extend(FxInfoParamNormalStepRoute::build_packets(
+                        content.extend(FxInfoParamNormalStepRoute::build_packets(
                             (fx_info.name.clone(), param_idx as u32, normal_step),
                             _reaper,
                         ));
                     }
                     if let Some(small_step) = param.small_step {
-                        msg_content.extend(FxInfoParamSmallStepRoute::build_packets(
+                        content.extend(FxInfoParamSmallStepRoute::build_packets(
                             (fx_info.name.clone(), param_idx as u32, small_step),
                             _reaper,
                         ));
                     }
                     if let Some(large_step) = param.large_step {
-                        msg_content.extend(FxInfoParamLargeStepRoute::build_packets(
+                        content.extend(FxInfoParamLargeStepRoute::build_packets(
                             (fx_info.name.clone(), param_idx as u32, large_step),
                             _reaper,
                         ));
                     }
-                    messages.push(OscPacket::Bundle(OscBundle {
+                    packets.push(OscPacket::Bundle(OscBundle {
                         timetag: OscTime::try_from(SystemTime::now()).unwrap(),
-                        content: msg_content,
+                        content,
                     }));
                 }
-                for this_parm_presumed_enum_variants in fx_info.presumed_enum_values.clone() {
-                    for (enum_idx, enum_value) in this_parm_presumed_enum_variants.values.iter() {
-                        messages.extend(FxInfoParamPresumedEnumVariant::build_packets(
+                for presumed_enum_values in &fx_info.presumed_enum_values {
+                    for (enum_idx, enum_value) in &presumed_enum_values.values {
+                        packets.extend(FxInfoParamPresumedEnumVariant::build_packets(
                             (
                                 fx_info.name.clone(),
-                                this_parm_presumed_enum_variants.param_idx,
+                                presumed_enum_values.param_idx,
                                 *enum_idx as f64,
                                 enum_value.clone(),
                             ),
@@ -1493,22 +1490,21 @@ impl OscRoute for AllFxInfoRoute {
                         ));
                     }
                 }
-                messages
+                packets
             })
             .collect()
     }
 
     fn collect_data(_params: &Self::Selector, reaper: &Reaper) -> Result<Self::Data, RouteError> {
-        fn enum_installed_fx(reaper: &Reaper, index: i32) -> Option<(String, String)> {
+        fn enum_installed_fx(reaper: &Reaper, index: i32) -> Option<String> {
             unsafe {
                 let mut name_ptr: *const c_char = ptr::null();
-                let mut ident_ptr: *const c_char = ptr::null();
+                let mut _ident_ptr: *const c_char = ptr::null();
 
-                let ok = reaper
+                if !reaper
                     .low()
-                    .EnumInstalledFX(index, &mut name_ptr, &mut ident_ptr);
-
-                if !ok {
+                    .EnumInstalledFX(index, &mut name_ptr, &mut _ident_ptr)
+                {
                     return None;
                 }
 
@@ -1519,21 +1515,9 @@ impl OscRoute for AllFxInfoRoute {
                     CStr::from_ptr(name_ptr).to_string_lossy().into_owned()
                 };
 
-                let ident = if ident_ptr.is_null() {
-                    String::new()
-                } else {
-                    CStr::from_ptr(ident_ptr).to_string_lossy().into_owned()
-                };
-
-                if name == "" {
-                    println!("Couldn't find a name for fx {}", index)
-                }
-
-                Some((name, ident))
+                Some(name)
             }
         }
-
-        let mut fx_infos = vec![];
 
         // Insert a temporary track to enumerate FX
         reaper.insert_track_at_index(0, reaper_medium::TrackDefaultsBehavior::OmitDefaultEnvAndFx);
@@ -1545,218 +1529,227 @@ impl OscRoute for AllFxInfoRoute {
                 )
             })?;
 
-        let mut i = 0;
-        while let Some((name, ident)) = enum_installed_fx(reaper, i) {
-            let mut params = vec![];
-            let mut param_names: HashMap<String, u64> = HashMap::new();
-            let mut all_presumed_enum_values: Vec<PresumedEnumVariants> = vec![];
-            unsafe {
-                let fx_index = reaper
-                    .track_fx_add_by_name_add(
-                        track,
-                        name.clone(),
-                        reaper_medium::TrackFxChainType::NormalFxChain,
-                        reaper_medium::AddFxBehavior::AddIfNotFound,
-                    )
-                    .unwrap();
-                let fx_guid = reaper
-                    .track_fx_get_fx_guid(
-                        track,
-                        reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
-                    )
-                    .unwrap();
-                let num_params = reaper.track_fx_get_num_params(
-                    track,
-                    reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
-                );
-                for param_idx in 0..num_params {
-                    let raw_param_name = reaper
-                        .track_fx_get_param_name(
+        let result = (|| -> Result<Self::Data, RouteError> {
+            let mut fx_infos = Vec::new();
+            let mut installed_fx_index = 0;
+            while let Some(name) = enum_installed_fx(reaper, installed_fx_index) {
+                let mut params = Vec::new();
+                let mut param_names: HashMap<String, u64> = HashMap::new();
+                let mut all_presumed_enum_values = Vec::new();
+                unsafe {
+                    let track_fx_index = reaper
+                        .track_fx_add_by_name_add(
                             track,
-                            reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
-                            param_idx,
-                            128, // Name length in bytes TODO: what size makes sense here?
+                            name.clone(),
+                            reaper_medium::TrackFxChainType::NormalFxChain,
+                            reaper_medium::AddFxBehavior::AddIfNotFound,
                         )
                         .unwrap();
-                    let param_name = if param_idx == num_params - 3
-                        && raw_param_name.to_str() == "Bypass"
-                    {
-                        "ReaperBypass".to_string()
-                    } else if param_idx == num_params - 2 && raw_param_name.to_str() == "Wet" {
-                        "ReaperWet".to_string()
-                    } else if param_idx == num_params - 1 && raw_param_name.to_str() == "Delta" {
-                        "ReaperDelta".to_string()
-                    } else {
-                        let as_str = reaper_string_lossy(raw_param_name);
-                        match param_names.entry(as_str.clone()) {
-                            Entry::Occupied(mut entry) => {
-                                let count = entry.get_mut();
-                                *count += 1;
-                                format!("{}_{}", as_str, count)
-                            }
-                            Entry::Vacant(entry) => {
-                                entry.insert(0);
-                                as_str
-                            }
-                        }
-                    };
-                    let param_ex = reaper.track_fx_get_param_ex(
-                        track,
-                        reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
-                        param_idx,
-                    );
-                    let param_step_size = reaper.track_fx_get_parameter_step_sizes(
-                        track,
-                        reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
-                        param_idx,
-                    );
-                    let toggle = matches!(
-                        param_step_size,
-                        Some(reaper_medium::GetParameterStepSizesResult::Toggle)
-                    );
-                    let (toggle_true_val, toggle_false_val) = if toggle {
-                        let successful = reaper.low().TrackFX_SetParam(
-                            track.as_ptr(),
-                            reaper_medium::TrackFxLocation::NormalFxChain(fx_index).to_raw(),
-                            param_idx as i32,
-                            0.0,
-                        );
-                        if !successful {
-                            panic!("Failed to set param {} to {} for fx {}", param_idx, i, name);
-                        }
-                        let formatted_value_false = reaper.track_fx_get_formatted_param_value(
+                    let fx_guid = reaper
+                        .track_fx_get_fx_guid(
                             track,
-                            reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
-                            param_idx,
-                            1024, // Name length in bytes TODO: what size makes sense here?
-                        );
-                        let successful = reaper.low().TrackFX_SetParam(
-                            track.as_ptr(),
-                            reaper_medium::TrackFxLocation::NormalFxChain(fx_index).to_raw(),
-                            param_idx as i32,
-                            1.0,
-                        );
-                        if !successful {
-                            panic!("Failed to set param {} to {} for fx {}", param_idx, i, name);
-                        }
-                        let formatted_value_true = reaper.track_fx_get_formatted_param_value(
-                            track,
-                            reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
-                            param_idx,
-                            1024, // Name length in bytes TODO: what size makes sense here?
-                        );
-                        println!(
-                            "True variant: {:?} False variant: {:?}",
-                            formatted_value_true, formatted_value_false
-                        );
-                        (
-                            formatted_value_true.ok().map(|s| reaper_string_lossy(s)),
-                            formatted_value_false.ok().map(|s| reaper_string_lossy(s)),
+                            reaper_medium::TrackFxLocation::NormalFxChain(track_fx_index),
                         )
-                    } else {
-                        (None, None)
-                    };
-                    let (normal_step, small_step, large_step) = match param_step_size {
-                        Some(reaper_medium::GetParameterStepSizesResult::Normal {
-                            normal_step,
-                            small_step,
-                            large_step,
-                        }) => (Some(normal_step), small_step, large_step),
-                        _ => (None, None, None),
-                    };
-                    let mut presumed_enum_values = PresumedEnumVariants {
-                        param_idx,
-                        values: vec![],
-                    };
-                    // This might be an enum parameter
-                    // if normal_step == Some(1.0)
-                    //     && param_ex.max_value < 30.0
-                    //     && param_ex.min_value == 0.0
-                    // {
-                    if normal_step.is_some()
-                        && normal_step.unwrap() > 0.01
-                        && param_ex.max_value < 30.0
-                        && param_ex.min_value == 0.0
-                    {
-                        for i in 0..((param_ex.max_value / (normal_step.unwrap())) as usize + 1) {
-                            // We need to set parameter by raw value because sometimes our
-                            // normalized value won't actually be correct bc of math.
-                            //
-                            // reaper-rs does not expose non-normalized set, which it turns out we
-                            // really do need, so we roll our own here.
+                        .unwrap();
+                    let num_params = reaper.track_fx_get_num_params(
+                        track,
+                        reaper_medium::TrackFxLocation::NormalFxChain(track_fx_index),
+                    );
+                    for param_idx in 0..num_params {
+                        let raw_param_name = reaper
+                            .track_fx_get_param_name(
+                                track,
+                                reaper_medium::TrackFxLocation::NormalFxChain(track_fx_index),
+                                param_idx,
+                                128, // Name length in bytes TODO: what size makes sense here?
+                            )
+                            .unwrap();
+                        let param_name = if param_idx == num_params - 3
+                            && raw_param_name.to_str() == "Bypass"
+                        {
+                            "ReaperBypass".to_string()
+                        } else if param_idx == num_params - 2 && raw_param_name.to_str() == "Wet" {
+                            "ReaperWet".to_string()
+                        } else if param_idx == num_params - 1 && raw_param_name.to_str() == "Delta"
+                        {
+                            "ReaperDelta".to_string()
+                        } else {
+                            let as_str = reaper_string_lossy(raw_param_name);
+                            match param_names.entry(as_str.clone()) {
+                                Entry::Occupied(mut entry) => {
+                                    let count = entry.get_mut();
+                                    *count += 1;
+                                    format!("{}_{}", as_str, count)
+                                }
+                                Entry::Vacant(entry) => {
+                                    entry.insert(0);
+                                    as_str
+                                }
+                            }
+                        };
+                        let param_ex = reaper.track_fx_get_param_ex(
+                            track,
+                            reaper_medium::TrackFxLocation::NormalFxChain(track_fx_index),
+                            param_idx,
+                        );
+                        let param_step_size = reaper.track_fx_get_parameter_step_sizes(
+                            track,
+                            reaper_medium::TrackFxLocation::NormalFxChain(track_fx_index),
+                            param_idx,
+                        );
+                        let toggle = matches!(
+                            param_step_size,
+                            Some(reaper_medium::GetParameterStepSizesResult::Toggle)
+                        );
+                        let (toggle_true_val, toggle_false_val) = if toggle {
                             let successful = reaper.low().TrackFX_SetParam(
                                 track.as_ptr(),
-                                reaper_medium::TrackFxLocation::NormalFxChain(fx_index).to_raw(),
+                                reaper_medium::TrackFxLocation::NormalFxChain(track_fx_index)
+                                    .to_raw(),
                                 param_idx as i32,
-                                i as f64 * normal_step.unwrap() as f64,
+                                0.0,
                             );
                             if !successful {
                                 panic!(
                                     "Failed to set param {} to {} for fx {}",
-                                    param_idx, i, name
+                                    param_idx, installed_fx_index, name
                                 );
                             }
-                            // reaper
-                            //     .track_fx_set_param_normalized(
-                            //         track,
-                            //         reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
-                            //         param_idx,
-                            //         reaper_medium::ReaperNormalizedFxParamValue::new(
-                            //             i as f64 / param_ex.max_value,
-                            //         ),
-                            //     )
-                            //     .unwrap();
-                            let formatted_value = reaper.track_fx_get_formatted_param_value(
+                            let formatted_value_false = reaper.track_fx_get_formatted_param_value(
                                 track,
-                                reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
+                                reaper_medium::TrackFxLocation::NormalFxChain(track_fx_index),
                                 param_idx,
                                 1024, // Name length in bytes TODO: what size makes sense here?
                             );
-                            println!("Formatted value: {:?}", formatted_value);
-                            if let Ok(formatted_value) = formatted_value {
-                                // if true {
-                                presumed_enum_values
-                                    .values
-                                    .push((i, reaper_string_lossy(formatted_value)));
-                                // .push((i, "foo".to_string()));
+                            let successful = reaper.low().TrackFX_SetParam(
+                                track.as_ptr(),
+                                reaper_medium::TrackFxLocation::NormalFxChain(track_fx_index)
+                                    .to_raw(),
+                                param_idx as i32,
+                                1.0,
+                            );
+                            if !successful {
+                                panic!(
+                                    "Failed to set param {} to {} for fx {}",
+                                    param_idx, installed_fx_index, name
+                                );
+                            }
+                            let formatted_value_true = reaper.track_fx_get_formatted_param_value(
+                                track,
+                                reaper_medium::TrackFxLocation::NormalFxChain(track_fx_index),
+                                param_idx,
+                                1024, // Name length in bytes TODO: what size makes sense here?
+                            );
+                            (
+                                formatted_value_true.ok().map(reaper_string_lossy),
+                                formatted_value_false.ok().map(reaper_string_lossy),
+                            )
+                        } else {
+                            (None, None)
+                        };
+                        let (normal_step, small_step, large_step) = match param_step_size {
+                            Some(reaper_medium::GetParameterStepSizesResult::Normal {
+                                normal_step,
+                                small_step,
+                                large_step,
+                            }) => (Some(normal_step), small_step, large_step),
+                            _ => (None, None, None),
+                        };
+                        let mut presumed_enum_values = PresumedEnumVariants {
+                            param_idx,
+                            values: Vec::new(),
+                        };
+                        // This might be an enum parameter
+                        // if normal_step == Some(1.0)
+                        //     && param_ex.max_value < 30.0
+                        //     && param_ex.min_value == 0.0
+                        // {
+                        if let Some(normal_step) = normal_step.filter(|step| *step > 0.01) {
+                            if param_ex.max_value < 30.0 && param_ex.min_value == 0.0 {
+                                for i in 0..((param_ex.max_value / normal_step) as usize + 1) {
+                                    // We need to set parameter by raw value because sometimes our
+                                    // normalized value won't actually be correct bc of math.
+                                    //
+                                    // reaper-rs does not expose non-normalized set, which it turns out we
+                                    // really do need, so we roll our own here.
+                                    let successful = reaper.low().TrackFX_SetParam(
+                                        track.as_ptr(),
+                                        reaper_medium::TrackFxLocation::NormalFxChain(
+                                            track_fx_index,
+                                        )
+                                        .to_raw(),
+                                        param_idx as i32,
+                                        i as f64 * normal_step as f64,
+                                    );
+                                    if !successful {
+                                        panic!(
+                                            "Failed to set param {} to {} for fx {}",
+                                            param_idx, i, name
+                                        );
+                                    }
+                                    // reaper
+                                    //     .track_fx_set_param_normalized(
+                                    //         track,
+                                    //         reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
+                                    //         param_idx,
+                                    //         reaper_medium::ReaperNormalizedFxParamValue::new(
+                                    //             i as f64 / param_ex.max_value,
+                                    //         ),
+                                    //     )
+                                    //     .unwrap();
+                                    let formatted_value = reaper
+                                        .track_fx_get_formatted_param_value(
+                                            track,
+                                            reaper_medium::TrackFxLocation::NormalFxChain(
+                                                track_fx_index,
+                                            ),
+                                            param_idx,
+                                            1024, // Name length in bytes TODO: what size makes sense here?
+                                        );
+                                    if let Ok(formatted_value) = formatted_value {
+                                        // if true {
+                                        presumed_enum_values
+                                            .values
+                                            .push((i, reaper_string_lossy(formatted_value)));
+                                        // .push((i, "foo".to_string()));
+                                    }
+                                }
                             }
                         }
-                        println!(
-                            "Presumed enum values for param {}: {:?}",
-                            param_idx, presumed_enum_values.values
-                        );
+                        if !presumed_enum_values.values.is_empty() {
+                            all_presumed_enum_values.push(presumed_enum_values);
+                        }
+                        params.push(ParamInfo {
+                            name: param_name,
+                            value: param_ex.current_value,
+                            formatted_value: None,
+                            min: param_ex.min_value,
+                            max: param_ex.max_value,
+                            normal_step,
+                            small_step,
+                            large_step,
+                            toggle,
+                            toggle_true_val,
+                            toggle_false_val,
+                            ..Default::default()
+                        });
                     }
-                    if !presumed_enum_values.values.is_empty() {
-                        all_presumed_enum_values.push(presumed_enum_values);
-                    };
-                    params.push(ParamInfo {
-                        // name: param_name.into_inner().to_string_lossy().to_string(), //TODO: fixme
-                        name: param_name,
-                        value: param_ex.current_value,
-                        formatted_value: None,
-                        min: param_ex.min_value,
-                        max: param_ex.max_value,
-                        normal_step,
-                        small_step,
-                        large_step,
-                        toggle,
-                        toggle_true_val,
-                        toggle_false_val,
-                        ..Default::default()
+                    fx_infos.push(FxInfo {
+                        name,
+                        guid: fx_guid,
+                        enabled: false,
+                        num_params,
+                        params,
+                        presumed_enum_values: all_presumed_enum_values,
                     });
                 }
-                fx_infos.push(FxInfo {
-                    name,
-                    guid: fx_guid,
-                    enabled: false,
-                    num_params,
-                    params,
-                    presumed_enum_values: all_presumed_enum_values,
-                });
+                installed_fx_index += 1;
             }
-            i += 1;
+            Ok(fx_infos)
+        })();
+        unsafe {
+            reaper.delete_track(track);
         }
-        //        unsafe { reaper.delete_track(track) };
-        Ok(fx_infos)
+        result
     }
 }
