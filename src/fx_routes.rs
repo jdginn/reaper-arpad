@@ -1,4 +1,5 @@
-use std::borrow::Cow;
+use std::collections::hash_map::Entry;
+use std::collections::HashMap;
 use std::ffi::CStr;
 use std::os::raw::c_char;
 use std::ptr;
@@ -1547,6 +1548,7 @@ impl OscRoute for AllFxInfoRoute {
         let mut i = 0;
         while let Some((name, ident)) = enum_installed_fx(reaper, i) {
             let mut params = vec![];
+            let mut param_names: HashMap<String, u64> = HashMap::new();
             let mut all_presumed_enum_values: Vec<PresumedEnumVariants> = vec![];
             unsafe {
                 let fx_index = reaper
@@ -1585,7 +1587,18 @@ impl OscRoute for AllFxInfoRoute {
                     } else if param_idx == num_params - 1 && raw_param_name.to_str() == "Delta" {
                         "ReaperDelta".to_string()
                     } else {
-                        reaper_string_lossy(raw_param_name)
+                        let as_str = reaper_string_lossy(raw_param_name);
+                        match param_names.entry(as_str.clone()) {
+                            Entry::Occupied(mut entry) => {
+                                let count = entry.get_mut();
+                                *count += 1;
+                                format!("{}_{}", as_str, count)
+                            }
+                            Entry::Vacant(entry) => {
+                                entry.insert(0);
+                                as_str
+                            }
+                        }
                     };
                     let param_ex = reaper.track_fx_get_param_ex(
                         track,
@@ -1665,12 +1678,7 @@ impl OscRoute for AllFxInfoRoute {
                         && param_ex.max_value < 30.0
                         && param_ex.min_value == 0.0
                     {
-                        println!(
-                            "Presumed enum param min: {}, max: {}",
-                            param_ex.min_value, param_ex.max_value
-                        );
                         for i in 0..((param_ex.max_value / (normal_step.unwrap())) as usize + 1) {
-                            println!("Setting param {} to {}", param_idx, i);
                             // We need to set parameter by raw value because sometimes our
                             // normalized value won't actually be correct bc of math.
                             //
