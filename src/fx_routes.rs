@@ -1568,7 +1568,7 @@ impl OscRoute for AllFxInfoRoute {
                     reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
                 );
                 for param_idx in 0..num_params {
-                    let param_name = reaper
+                    let raw_param_name = reaper
                         .track_fx_get_param_name(
                             track,
                             reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
@@ -1576,6 +1576,17 @@ impl OscRoute for AllFxInfoRoute {
                             128, // Name length in bytes TODO: what size makes sense here?
                         )
                         .unwrap();
+                    let param_name = if param_idx == num_params - 3
+                        && raw_param_name.to_str() == "Bypass"
+                    {
+                        "ReaperBypass".to_string()
+                    } else if param_idx == num_params - 2 && raw_param_name.to_str() == "Wet" {
+                        "ReaperWet".to_string()
+                    } else if param_idx == num_params - 1 && raw_param_name.to_str() == "Delta" {
+                        "ReaperDelta".to_string()
+                    } else {
+                        reaper_string_lossy(raw_param_name)
+                    };
                     let param_ex = reaper.track_fx_get_param_ex(
                         track,
                         reaper_medium::TrackFxLocation::NormalFxChain(fx_index),
@@ -1712,7 +1723,7 @@ impl OscRoute for AllFxInfoRoute {
                     };
                     params.push(ParamInfo {
                         // name: param_name.into_inner().to_string_lossy().to_string(), //TODO: fixme
-                        name: reaper_string_lossy(param_name),
+                        name: param_name,
                         value: param_ex.current_value,
                         formatted_value: None,
                         min: param_ex.min_value,
